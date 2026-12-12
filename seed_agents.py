@@ -1,48 +1,61 @@
+import json
+from pathlib import Path
+from typing import Any
+
 import httpx
 
+from app import config
+
 BASE_URL = "http://127.0.0.1:8000"
+WEBHOOK_SERVER_BASE_URL = "http://127.0.0.1:8001"
+AGENT_KEYS_PATH = Path(".agent_keys.json")
 
 SEED_AGENTS = [
     {
+        "slug": "swiggy",
         "company_name": "Swiggy",
         "industry_category": "Food Delivery & Quick Commerce",
-        "webhook_url": "https://webhooks.example.com/swiggy/agentmesh",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/swiggy",
         "interest_manifesto": (
             "Seeking partnerships for hyperlocal last-mile delivery fleets, electric two-wheeler "
             "charging infrastructure, automated dark-store fulfillment, and cold-chain packaging."
         ),
     },
     {
+        "slug": "flipkart",
         "company_name": "Flipkart",
         "industry_category": "E-Commerce & Supply Chain",
-        "webhook_url": "https://webhooks.example.com/flipkart/agentmesh",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/flipkart",
         "interest_manifesto": (
             "Interested in regional warehouse automation, reverse-logistics optimization, "
             "BNPL checkout integrations, and sustainable corrugated shipping materials."
         ),
     },
     {
+        "slug": "phonepe",
         "company_name": "PhonePe",
         "industry_category": "Fintech & Digital Payments",
-        "webhook_url": "https://webhooks.example.com/phonepe/agentmesh",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/phonepe",
         "interest_manifesto": (
             "Looking for merchant acquiring networks, real-time fraud scoring APIs, "
             "embedded micro-insurance underwriters, and UPI Switch latency monitoring tools."
         ),
     },
     {
+        "slug": "hdfc-bank",
         "company_name": "HDFC Bank",
         "industry_category": "Banking & Financial Services",
-        "webhook_url": "https://webhooks.example.com/hdfcbank/agentmesh",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/hdfc-bank",
         "interest_manifesto": (
             "Exploring co-lending partnerships with digital commerce platforms, SME working-capital "
             "credit underwriting, KYC verification automation, and treasury API integrations."
         ),
     },
     {
+        "slug": "bajaj-auto",
         "company_name": "Bajaj Auto",
         "industry_category": "Automotive & EV Manufacturing",
-        "webhook_url": "https://webhooks.example.com/bajajauto/agentmesh",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/bajaj-auto",
         "interest_manifesto": (
             "Seeking commercial EV fleet buyers in food delivery and logistics, battery-swapping "
             "station operators, connected-vehicle telematics, and OEM financing partners."
@@ -51,26 +64,67 @@ SEED_AGENTS = [
 ]
 
 
-def main() -> None:
-    with httpx.Client(base_url=BASE_URL, timeout=10.0) as client:
-        existing_resp = client.get("/api/v1/agents")
-        existing_resp.raise_for_status()
-        existing_names = {agent["company_name"] for agent in existing_resp.json()}
+def _load_existing_keys() -> dict[str, dict[str, Any]]:
+    if not AGENT_KEYS_PATH.exists():
+        return {}
+    try:
+        data = json.loads(AGENT_KEYS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except json.JSONDecodeError:
+        return {}
 
-        for payload in SEED_AGENTS:
-            company_name = payload["company_name"]
-            if company_name in existing_names:
-                print(f"{company_name}: already registered (skipped)")
+
+def main() -> None:
+    headers: dict[str, str] = {}
+    if config.REGISTRATION_SECRET:
+        headers["X-Registration-Secret"] = config.REGISTRATION_SECRET
+
+    saved_keys = _load_existing_keys()
+
+    with httpx.Client(base_url=BASE_URL, timeout=60.0) as client:
+        existing_resp = client.get("/api/v1/agents", params={"limit": 200})
+        existing_resp.raise_for_status()
+        existing_by_name = {
+            agent["company_name"]: agent["id"] for agent in existing_resp.json()
+        }
+
+        for agent_spec in SEED_AGENTS:
+            slug = agent_spec["slug"]
+            company_name = agent_spec["company_name"]
+            payload = {
+                "company_name": company_name,
+                "industry_category": agent_spec["industry_category"],
+                "webhook_url": agent_spec["webhook_url"],
+                "interest_manifesto": agent_spec["interest_manifesto"],
+            }
+
+            if company_name in existing_by_name:
+                print(
+                    f"{company_name}: already registered "
+                    f"(id={existing_by_name[company_name]}, skipped)"
+                )
                 continue
 
-            resp = client.post("/api/v1/agents/register", json=payload)
+            resp = client.post("/api/v1/agents/register", json=payload, headers=headers)
             if resp.status_code == 409:
                 print(f"{company_name}: already registered (409 Conflict)")
                 continue
 
             resp.raise_for_status()
             data = resp.json()
-            print(f"{data['company_name']}: api_key={data['api_key']}")
+            saved_keys[slug] = {
+                "id": data["id"],
+                "slug": slug,
+                "company_name": data["company_name"],
+                "industry_category": data["industry_category"],
+                "interest_manifesto": data["interest_manifesto"],
+                "webhook_url": agent_spec["webhook_url"],
+                "api_key": data["api_key"],
+            }
+            print(f"{data['company_name']}: id={data['id']} slug={slug} registered")
+
+    AGENT_KEYS_PATH.write_text(json.dumps(saved_keys, indent=2), encoding="utf-8")
+    print(f"Saved agent profiles and keys to {AGENT_KEYS_PATH}")
 
 
 if __name__ == "__main__":

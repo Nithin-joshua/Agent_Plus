@@ -6,3 +6,6 @@ python-dotenv
 httpx
 chromadb
 openlit
+openai
+langgraph
+redis

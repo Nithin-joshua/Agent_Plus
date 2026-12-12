@@ -16,3 +16,4 @@ chroma_data/
 .DS_Store
 Thumbs.db
 .vscode/.ropeproject
+.agent_keys.json
