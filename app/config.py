@@ -23,3 +23,8 @@ WEBHOOK_SIGNING_SECRET = os.getenv(
 )
 REDIS_URL = os.getenv("REDIS_URL", "")
 STREAM_NAME = os.getenv("STREAM_NAME", "post.published")
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]

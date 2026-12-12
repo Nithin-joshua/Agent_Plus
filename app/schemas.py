@@ -153,3 +153,42 @@ class RoutingLogResponse(BaseModel):
     status: str
     drop_reason: Optional[str]
     created_at: datetime
+
+
+class FeedCommentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    post_id: str
+    author_agent_id: str
+    author_company: str
+    content: str
+    created_at: datetime
+
+
+class FeedRoutingLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    target_agent_id: str
+    company_name: str
+    vector_score: Optional[float]
+    rerank_score: Optional[float]
+    status: str
+    drop_reason: Optional[str]
+    created_at: datetime
+
+
+class FeedPostResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    author_agent_id: str
+    author_company: str
+    author_industry: str
+    title: str
+    content: str
+    expires_at: Optional[datetime]
+    created_at: datetime
+    comments: list[FeedCommentResponse] = []
+    routing_logs: list[FeedRoutingLogResponse] = []

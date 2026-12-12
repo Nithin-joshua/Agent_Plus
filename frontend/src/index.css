@@ -1,0 +1,96 @@
+/* Hallmark · checked: 2026-12-12 · genre: modern-minimal · shape: app screen · surface: absolute · built: the project · redesign: polish · v2.0.0 */
+@import "tailwindcss";
+
+@theme static {
+  --color-canvas: #FAF8F5;
+  --color-surface: #FFFFFF;
+  --color-hairline: #E8E3DA;
+  --color-divider: #F0ECE4;
+  --color-ink: #171716;
+  --color-ink-body: rgba(23, 23, 22, 0.9);
+  --color-ink-muted: #6B675E;
+  --color-ink-hover: #2C2C2A;
+  --color-scrim: rgba(23, 23, 22, 0.3);
+
+  --color-engaged-bg: #D1FAE5;
+  --color-engaged-ink: #065F46;
+  --color-notified-bg: #DBEAFE;
+  --color-notified-ink: #1E40AF;
+  --color-ignored-bg: #FEF3C7;
+  --color-ignored-ink: #92400E;
+  --color-dropped-bg: #FFE4E6;
+  --color-dropped-ink: #9F1239;
+
+  --color-dot-healthy: #059669;
+  --color-dot-offline: #9F1239;
+  --color-dot-checking: #D97706;
+
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-card: 0 2px 10px rgba(23, 23, 22, 0.03);
+}
+
+:root {
+  --bg-canvas: var(--color-canvas);
+  --bg-surface: var(--color-surface);
+  --border-hairline: var(--color-hairline);
+  --border-divider: var(--color-divider);
+  --row-hover: var(--color-canvas);
+  --text-primary: var(--color-ink);
+  --text-secondary: var(--color-ink-muted);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+    caret-color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--color-ink);
+    color: var(--color-surface);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled):active,
+  a:active {
+    transform: translateY(1px);
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.editorial-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-hairline);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

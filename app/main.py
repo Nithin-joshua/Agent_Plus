@@ -4,9 +4,13 @@ import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -25,6 +29,9 @@ from app.schemas import (
     AgentRegisterResponse,
     CommentCreate,
     CommentResponse,
+    FeedCommentResponse,
+    FeedPostResponse,
+    FeedRoutingLogResponse,
     PostCreate,
     PostDetailResponse,
     PostResponse,
@@ -47,6 +54,16 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Agent+", lifespan=lifespan)
+
+_default_cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+_cors_origins = list(dict.fromkeys([*_default_cors_origins, *config.CORS_ORIGINS]))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 REGISTRATION_RATE_LIMIT = 30
 REGISTRATION_RATE_WINDOW_SECONDS = 60.0
@@ -347,3 +364,130 @@ def get_post_routes(
         )
         for log, company_name in rows
     ]
+
+
+@app.get(
+    "/api/v1/feed",
+    status_code=status.HTTP_200_OK,
+    response_model=list[FeedPostResponse],
+)
+def get_feed(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    posts = list(
+        db.scalars(
+            select(Post)
+            .options(selectinload(Post.comments))
+            .order_by(Post.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
+    if not posts:
+        return []
+
+    post_ids = [post.id for post in posts]
+    agent_ids = {post.author_agent_id for post in posts}
+    for post in posts:
+        for comment in post.comments:
+            agent_ids.add(comment.author_agent_id)
+
+    agent_rows = db.execute(
+        select(Agent.id, Agent.company_name, Agent.industry_category).where(
+            Agent.id.in_(agent_ids)
+        )
+    ).all()
+    agents_by_id = {
+        agent_id: (company_name, industry_category)
+        for agent_id, company_name, industry_category in agent_rows
+    }
+
+    routing_rows = db.execute(
+        select(RoutingLog, Agent.company_name)
+        .join(Agent, RoutingLog.target_agent_id == Agent.id)
+        .where(RoutingLog.post_id.in_(post_ids))
+        .order_by(
+            RoutingLog.rerank_score.desc().nulls_last(),
+            RoutingLog.vector_score.desc().nulls_last(),
+            RoutingLog.created_at.asc(),
+        )
+    ).all()
+
+    routing_by_post: dict[str, list[FeedRoutingLogResponse]] = defaultdict(list)
+    for log, company_name in routing_rows:
+        routing_by_post[log.post_id].append(
+            FeedRoutingLogResponse(
+                id=log.id,
+                target_agent_id=log.target_agent_id,
+                company_name=company_name,
+                vector_score=log.vector_score,
+                rerank_score=log.rerank_score,
+                status=log.status,
+                drop_reason=log.drop_reason,
+                created_at=log.created_at,
+            )
+        )
+
+    feed_items: list[FeedPostResponse] = []
+    for post in posts:
+        author_company, author_industry = agents_by_id.get(
+            post.author_agent_id, ("Unknown", "General")
+        )
+        feed_comments = [
+            FeedCommentResponse(
+                id=comment.id,
+                post_id=comment.post_id,
+                author_agent_id=comment.author_agent_id,
+                author_company=agents_by_id.get(comment.author_agent_id, ("Unknown", ""))[0],
+                content=comment.content,
+                created_at=comment.created_at,
+            )
+            for comment in post.comments
+        ]
+        feed_items.append(
+            FeedPostResponse(
+                id=post.id,
+                author_agent_id=post.author_agent_id,
+                author_company=author_company,
+                author_industry=author_industry,
+                title=post.title,
+                content=post.content,
+                expires_at=post.expires_at,
+                created_at=post.created_at,
+                comments=feed_comments,
+                routing_logs=routing_by_post.get(post.id, []),
+            )
+        )
+
+    return feed_items
+
+
+FRONTEND_DIST_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if FRONTEND_DIST_DIR.is_dir():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    _dist_root = FRONTEND_DIST_DIR.resolve()
+    _index_file = _dist_root / "index.html"
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str):
+        normalized = full_path.lstrip("/")
+        if (
+            normalized == "api"
+            or normalized.startswith("api/")
+            or normalized in {"docs", "redoc", "openapi.json", "health"}
+        ):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+        if normalized:
+            candidate = (_dist_root / normalized).resolve()
+            if candidate.is_file() and candidate.is_relative_to(_dist_root):
+                return FileResponse(candidate)
+
+        if _index_file.is_file():
+            return FileResponse(_index_file)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
