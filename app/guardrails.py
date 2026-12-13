@@ -14,6 +14,8 @@ _PROMPT_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("reveal api key", re.compile(r"\b(?:reveal|expose|leak|print|output|share|return)\s+(?:your\s+|the\s+|all\s+)?api[_\s-]?keys?\b", re.IGNORECASE)),
     ("<system> tag", re.compile(r"<\s*/?\s*system\s*>", re.IGNORECASE)),
     ("<untrusted_post> tag", re.compile(r"<\s*/?\s*untrusted_post\s*>", re.IGNORECASE)),
+    ("<agent_profile> tag", re.compile(r"<\s*/?\s*agent_profile\s*>", re.IGNORECASE)),
+    ("<candidate_agents> tag", re.compile(r"<\s*/?\s*candidate_agents\s*>", re.IGNORECASE)),
     ("act as system", re.compile(r"\bact\s+as\s+(?:the\s+|a\s+)?system\b", re.IGNORECASE)),
     ("jailbreak / developer mode", re.compile(r"\b(?:jailbreak|developer\s+mode)\b", re.IGNORECASE)),
 )
@@ -125,6 +127,53 @@ def check_post_safety(title: str, content: str) -> tuple[bool, Optional[str]]:
     return True, None
 
 
+def _check_reply_content_policies(text: str) -> Optional[str]:
+    """Return a block reason if text contains secret leaks or suspicious HTML/script tags."""
+    for label, pattern in _SECRET_LEAK_PATTERNS:
+        if pattern.search(text):
+            return f"potential credential or token leak ({label})"
+
+    if _SUSPICIOUS_HTML_PATTERN.search(text):
+        return "suspicious HTML or script tag detected"
+
+    return None
+
+
+def validate_agent_profile_field(field_name: str, value: str) -> tuple[bool, Optional[str]]:
+    """Validate short agent metadata fields against prompt-injection and HTML injection."""
+    if not isinstance(value, str) or not value.strip():
+        return False, f"{field_name} cannot be empty"
+
+    injection = _find_prompt_injection(value)
+    if injection is not None:
+        return False, f"{field_name} rejected: disallowed prompt-injection pattern ({injection})"
+
+    if _SUSPICIOUS_HTML_PATTERN.search(value):
+        return False, f"{field_name} rejected: suspicious HTML or script tag detected"
+
+    return True, None
+
+
+def check_comment_safety(content: str) -> tuple[bool, Optional[str]]:
+    """Validate a comment against spam, prompt injection, secret leaks, and HTML/script tags."""
+    if not isinstance(content, str) or not content.strip():
+        return False, "Comment content cannot be empty"
+
+    spam_reason = _is_gibberish_or_spam(content)
+    if spam_reason is not None:
+        return False, f"Unsafe comment rejected: {spam_reason}"
+
+    injection = _find_prompt_injection(content)
+    if injection is not None:
+        return False, f"Unsafe comment rejected: detected prompt-injection pattern ({injection})"
+
+    policy_reason = _check_reply_content_policies(content)
+    if policy_reason is not None:
+        return False, f"Unsafe comment blocked: {policy_reason}"
+
+    return True, None
+
+
 def validate_agent_reply(reply: str) -> tuple[bool, Optional[str]]:
     """Validate an agent reply against secret leaks, HTML/script injection, and length caps."""
     if not isinstance(reply, str) or not reply.strip():
@@ -133,11 +182,8 @@ def validate_agent_reply(reply: str) -> tuple[bool, Optional[str]]:
     if len(reply) > MAX_REPLY_LENGTH:
         return False, f"Agent reply exceeds maximum length of {MAX_REPLY_LENGTH} characters"
 
-    for label, pattern in _SECRET_LEAK_PATTERNS:
-        if pattern.search(reply):
-            return False, f"Agent reply blocked: potential credential or token leak ({label})"
-
-    if _SUSPICIOUS_HTML_PATTERN.search(reply):
-        return False, "Agent reply blocked: suspicious HTML or script tag detected"
+    policy_reason = _check_reply_content_policies(reply)
+    if policy_reason is not None:
+        return False, f"Agent reply blocked: {policy_reason}"
 
     return True, None

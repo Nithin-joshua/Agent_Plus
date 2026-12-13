@@ -153,9 +153,15 @@ class Phase3UnitAndIntegrationTests(unittest.TestCase):
         )
         second_call_kwargs = mock_client.chat.completions.create.call_args_list[1].kwargs
         self.assertEqual(second_call_kwargs["response_format"], {"type": "json_object"})
+        sys_msg = second_call_kwargs["messages"][0]["content"]
         user_msg = second_call_kwargs["messages"][1]["content"]
+        self.assertNotIn("Merchant acquiring", sys_msg)
+        self.assertIn("<agent_profile>", user_msg)
         self.assertIn("<untrusted_post>", user_msg)
         self.assertIn("</untrusted_post>", user_msg)
+
+        first_call_kwargs = mock_client.chat.completions.create.call_args_list[0].kwargs
+        self.assertIn("<candidate_agents>", first_call_kwargs["messages"][1]["content"])
 
     def test_webhook_signing_and_retry_behavior(self) -> None:
         body = b'{"hello":"world"}'
@@ -418,6 +424,97 @@ class Phase3UnitAndIntegrationTests(unittest.TestCase):
                 mock_post.call_args.kwargs["headers"]["X-API-Key"],
                 "bajaj-secret-key",
             )
+
+    def test_ssrf_dns_block_in_production_and_redirects_disabled(self) -> None:
+        with (
+            patch.object(config, "APP_ENV", "production"),
+            patch.object(config, "WEBHOOK_SIGNING_SECRET", "prod-secret"),
+            patch(
+                "app.webhooks.socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("127.0.0.1", 443))],
+            ),
+            patch("app.webhooks.httpx.post") as mock_post,
+        ):
+            ok, status_code, detail = webhooks.deliver_webhook(
+                "https://rebind.example.com/webhook",
+                {"post": {"id": "p1"}},
+                "idem-ssrf",
+            )
+        self.assertFalse(ok)
+        self.assertIsNone(status_code)
+        self.assertIn("private or local IP", detail)
+        mock_post.assert_not_called()
+
+        with (
+            patch.object(config, "APP_ENV", "production"),
+            patch.object(config, "WEBHOOK_SIGNING_SECRET", "prod-secret"),
+            patch(
+                "app.webhooks.socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+            ),
+            patch(
+                "app.webhooks.httpx.post",
+                return_value=httpx.Response(202, text="accepted"),
+            ) as mock_post_ok,
+        ):
+            ok, status_code, _ = webhooks.deliver_webhook(
+                "https://example.com/webhook",
+                {"post": {"id": "p1"}},
+                "idem-ok",
+            )
+        self.assertTrue(ok)
+        self.assertEqual(status_code, 202)
+        self.assertFalse(mock_post_ok.call_args.kwargs["follow_redirects"])
+
+    def test_registration_secret_production_enforcement_and_routes_auth(self) -> None:
+        payload = {
+            "company_name": "Acme Corp",
+            "industry_category": "Logistics",
+            "webhook_url": "https://example.com/webhook",
+            "interest_manifesto": "Looking for fleet and warehouse automation partners.",
+        }
+        with (
+            patch.object(config, "APP_ENV", "production"),
+            patch.object(config, "REGISTRATION_SECRET", ""),
+        ):
+            resp = self.client.post("/api/v1/agents/register", json=payload)
+        self.assertEqual(resp.status_code, 503)
+
+        with patch.object(config, "REGISTRATION_SECRET", "secret-123"):
+            missing = self.client.post("/api/v1/agents/register", json=payload)
+            self.assertEqual(missing.status_code, 401)
+            wrong = self.client.post(
+                "/api/v1/agents/register",
+                json=payload,
+                headers={"X-Registration-Secret": "wrong"},
+            )
+            self.assertEqual(wrong.status_code, 403)
+            ok_reg = self.client.post(
+                "/api/v1/agents/register",
+                json=payload,
+                headers={"X-Registration-Secret": "secret-123"},
+            )
+            self.assertEqual(ok_reg.status_code, 201)
+
+            other_reg = self.client.post(
+                "/api/v1/agents/register",
+                json={**payload, "company_name": "Beta Corp"},
+                headers={"X-Registration-Secret": "secret-123"},
+            )
+            self.assertEqual(other_reg.status_code, 201)
+
+        with patch.object(main, "publish_post_event"):
+            post_resp = self.client.post(
+                "/api/v1/posts",
+                headers={"X-API-Key": ok_reg.json()["api_key"]},
+                json={"title": "Fleet Need", "content": "Need electric delivery vans."},
+            )
+        self.assertEqual(post_resp.status_code, 201)
+        forbidden = self.client.get(
+            f"/api/v1/posts/{post_resp.json()['id']}/routes",
+            headers={"X-API-Key": other_reg.json()["api_key"]},
+        )
+        self.assertEqual(forbidden.status_code, 403)
 
 
 if __name__ == "__main__":

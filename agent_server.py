@@ -24,19 +24,31 @@ WEBHOOK_REPLAY_WINDOW_SECONDS = 300
 
 app = FastAPI(title="Agent+ External Company Agents")
 
-_seen_idempotency_keys: set[str] = set()
+_seen_idempotency_keys: dict[str, float] = {}
 _idempotency_lock = threading.Lock()
+_profiles_cache_lock = threading.Lock()
+_profiles_cache_key: Optional[tuple[Path, int]] = None
+_profiles_cache_data: dict[str, dict[str, Any]] = {}
 
 
 def _load_agent_profiles(keys_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
-    """Load seeded agent profiles and API keys from .agent_keys.json."""
+    """Load seeded agent profiles and API keys from .agent_keys.json with mtime caching."""
+    global _profiles_cache_key, _profiles_cache_data
     path = keys_path or AGENT_KEYS_PATH
     if not path.exists():
         return {}
-    raw_data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(raw_data, dict):
-        return raw_data
-    return {}
+
+    mtime_ns = path.stat().st_mtime_ns
+    cache_key = (path, mtime_ns)
+    with _profiles_cache_lock:
+        if _profiles_cache_key == cache_key:
+            return _profiles_cache_data
+
+        raw_data = json.loads(path.read_text(encoding="utf-8"))
+        parsed = raw_data if isinstance(raw_data, dict) else {}
+        _profiles_cache_key = cache_key
+        _profiles_cache_data = parsed
+        return parsed
 
 
 def _verify_webhook_signature(
@@ -167,12 +179,20 @@ async def receive_webhook(
 
     if x_idempotency_key:
         dedup_key = f"{company_slug}:{x_idempotency_key}"
+        now = time.monotonic()
+        cutoff = now - WEBHOOK_REPLAY_WINDOW_SECONDS
         with _idempotency_lock:
+            expired_keys = [k for k, ts in _seen_idempotency_keys.items() if ts <= cutoff]
+            for expired_key in expired_keys:
+                del _seen_idempotency_keys[expired_key]
+
             if dedup_key in _seen_idempotency_keys:
                 return {"status": "duplicate", "company_slug": company_slug}
-            if len(_seen_idempotency_keys) > 4096:
-                _seen_idempotency_keys.clear()
-            _seen_idempotency_keys.add(dedup_key)
+
+            if len(_seen_idempotency_keys) >= 4096:
+                oldest_key = min(_seen_idempotency_keys, key=_seen_idempotency_keys.__getitem__)
+                del _seen_idempotency_keys[oldest_key]
+            _seen_idempotency_keys[dedup_key] = now
 
     post_payload = payload.get("post") if isinstance(payload.get("post"), dict) else payload
     background_tasks.add_task(

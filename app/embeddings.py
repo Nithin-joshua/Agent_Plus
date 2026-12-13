@@ -73,34 +73,76 @@ def get_indexed_agent_ids() -> set[str]:
     return set(existing.get("ids") or [])
 
 
-def sync_missing_agents(agents: Iterable[Any]) -> int:
-    """Upsert any agents not yet indexed in ChromaDB and return the number synced."""
+def sync_missing_agents(agents: Iterable[Any], batch_size: int = 250) -> int:
+    """Upsert any agents not yet indexed in ChromaDB in batches and return the number synced."""
     indexed_ids = get_indexed_agent_ids()
+    collection = get_collection()
     synced = 0
+    batch_ids: list[str] = []
+    batch_docs: list[str] = []
+    batch_metas: list[dict[str, Any]] = []
+
+    def _flush() -> None:
+        if batch_ids:
+            collection.upsert(ids=batch_ids, documents=batch_docs, metadatas=batch_metas)
+            batch_ids.clear()
+            batch_docs.clear()
+            batch_metas.clear()
+
     for agent in agents:
         if agent.id not in indexed_ids:
-            upsert_agent_embedding(agent)
+            batch_ids.append(agent.id)
+            batch_docs.append(f"{agent.industry_category}: {agent.interest_manifesto}")
+            batch_metas.append(
+                {
+                    "agent_id": agent.id,
+                    "company_name": agent.company_name,
+                    "industry_category": agent.industry_category,
+                    "is_active": bool(agent.is_active),
+                }
+            )
             synced += 1
+            if len(batch_ids) >= batch_size:
+                _flush()
+
+    _flush()
     return synced
 
 
 def search_similar_agents(
     query_text: str,
-    eligible_agent_ids: list[str],
+    eligible_agent_ids: Optional[list[str]] = None,
     top_k: int = 10,
+    *,
+    exclude_agent_id: Optional[str] = None,
+    exclude_industry: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """Query ChromaDB for eligible agents most similar to query_text."""
-    if not eligible_agent_ids or top_k <= 0:
+    if top_k <= 0:
+        return []
+    if eligible_agent_ids is not None and not eligible_agent_ids:
         return []
 
     collection = get_collection()
-    if collection.count() == 0:
+    total_count = collection.count()
+    if total_count == 0:
         return []
 
-    n_results = min(top_k, len(eligible_agent_ids))
+    if eligible_agent_ids is not None and len(eligible_agent_ids) <= 500:
+        where_clause: dict[str, Any] = {"agent_id": {"$in": eligible_agent_ids}}
+        n_results = min(top_k, len(eligible_agent_ids))
+    else:
+        clauses: list[dict[str, Any]] = [{"is_active": True}]
+        if exclude_agent_id:
+            clauses.append({"agent_id": {"$ne": exclude_agent_id}})
+        if exclude_industry:
+            clauses.append({"industry_category": {"$ne": exclude_industry}})
+        where_clause = {"$and": clauses} if len(clauses) > 1 else clauses[0]
+        n_results = min(top_k, total_count)
+
     results = collection.query(
         query_texts=[query_text],
-        where={"agent_id": {"$in": eligible_agent_ids}},
+        where=where_clause,
         n_results=n_results,
         include=["metadatas", "distances"],
     )

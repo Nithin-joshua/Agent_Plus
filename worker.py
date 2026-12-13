@@ -20,6 +20,12 @@ CONSUMER_NAME = os.getenv(
     f"worker-{socket.gethostname()}-{os.getpid()}",
 )
 BLOCK_MS = int(os.getenv("REDIS_BLOCK_MS", "5000"))
+CLAIM_IDLE_MS = int(os.getenv("REDIS_CLAIM_IDLE_MS", "60000"))
+
+
+def _process_post_event(post_id: str) -> None:
+    """Process a streamed post event, propagating unexpected errors so XACK is skipped."""
+    run_routing_and_replies(post_id, raise_on_error=True)
 
 
 def ensure_consumer_group(
@@ -52,6 +58,66 @@ def _extract_post_id(fields: dict[Any, Any]) -> str:
     return str(raw) if raw is not None else ""
 
 
+def _ack_or_process_messages(
+    client: Any,
+    target_stream: str,
+    group_name: str,
+    messages: list[tuple[Any, dict[Any, Any]]],
+    processor: Callable[[str], None],
+) -> int:
+    acked = 0
+    for message_id, fields in messages:
+        post_id = _extract_post_id(fields)
+        if not post_id:
+            logger.warning("Skipping malformed stream entry %s without post_id", message_id)
+            client.xack(target_stream, group_name, message_id)
+            acked += 1
+            continue
+
+        try:
+            processor(post_id)
+        except Exception:
+            logger.exception(
+                "Failed processing post_id=%s from stream entry %s; leaving unacked",
+                post_id,
+                message_id,
+            )
+            continue
+
+        client.xack(target_stream, group_name, message_id)
+        acked += 1
+    return acked
+
+
+def reclaim_stale_messages(
+    client: Any,
+    stream_name: Optional[str] = None,
+    group_name: str = CONSUMER_GROUP,
+    consumer_name: str = CONSUMER_NAME,
+    min_idle_time_ms: int = CLAIM_IDLE_MS,
+    count: int = 10,
+    processor: Callable[[str], None] = _process_post_event,
+) -> int:
+    """Reclaim and process idle pending messages left by crashed workers."""
+    target_stream = stream_name or config.STREAM_NAME
+    try:
+        result = client.xautoclaim(
+            name=target_stream,
+            groupname=group_name,
+            consumername=consumer_name,
+            min_idle_time=min_idle_time_ms,
+            start_id="0-0",
+            count=count,
+        )
+    except (AttributeError, redis.exceptions.ResponseError):
+        return 0
+
+    messages = result[1] if isinstance(result, (list, tuple)) and len(result) >= 2 else []
+    if not messages:
+        return 0
+    return _ack_or_process_messages(client, target_stream, group_name, messages, processor)
+
+
 def process_stream_batch(
     client: Any,
     stream_name: Optional[str] = None,
@@ -59,7 +125,7 @@ def process_stream_batch(
     consumer_name: str = CONSUMER_NAME,
     count: int = 10,
     block_ms: int = BLOCK_MS,
-    processor: Callable[[str], None] = run_routing_and_replies,
+    processor: Callable[[str], None] = _process_post_event,
 ) -> int:
     """Read a batch of post.published messages with XREADGROUP, process, and XACK."""
     target_stream = stream_name or config.STREAM_NAME
@@ -75,26 +141,7 @@ def process_stream_batch(
 
     acked = 0
     for _stream, messages in entries:
-        for message_id, fields in messages:
-            post_id = _extract_post_id(fields)
-            if not post_id:
-                logger.warning("Skipping malformed stream entry %s without post_id", message_id)
-                client.xack(target_stream, group_name, message_id)
-                acked += 1
-                continue
-
-            try:
-                processor(post_id)
-            except Exception:
-                logger.exception(
-                    "Failed processing post_id=%s from stream entry %s; leaving unacked",
-                    post_id,
-                    message_id,
-                )
-                continue
-
-            client.xack(target_stream, group_name, message_id)
-            acked += 1
+        acked += _ack_or_process_messages(client, target_stream, group_name, messages, processor)
     return acked
 
 
@@ -113,6 +160,12 @@ def run_worker(stop_event: Optional[threading.Event] = None) -> None:
             CONSUMER_GROUP,
         )
         while stop_event is None or not stop_event.is_set():
+            reclaim_stale_messages(
+                client=client,
+                stream_name=config.STREAM_NAME,
+                group_name=CONSUMER_GROUP,
+                consumer_name=CONSUMER_NAME,
+            )
             process_stream_batch(
                 client=client,
                 stream_name=config.STREAM_NAME,

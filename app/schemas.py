@@ -1,27 +1,26 @@
-import ipaddress
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
-from app import config
-from app.guardrails import validate_manifesto
+from app.guardrails import validate_agent_profile_field, validate_manifesto
+from app.webhooks import validate_webhook_target
 
 
-def _is_disallowed_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Return True if the IP address is non-public (private, loopback, link-local, etc.)."""
-    if (
-        ip_obj.is_private
-        or ip_obj.is_loopback
-        or ip_obj.is_link_local
-        or ip_obj.is_multicast
-        or ip_obj.is_reserved
-        or ip_obj.is_unspecified
-    ):
-        return True
-    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        return _is_disallowed_ip(ip_obj.ipv4_mapped)
-    return False
+def _validate_asset_url(value: Optional[str], field_name: str) -> Optional[str]:
+    """Allow only safe local /uploads/... paths or HTTPS URLs for avatars and post media."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 500:
+        raise ValueError(f"{field_name} must be at most 500 characters")
+    if ".." in cleaned:
+        raise ValueError(f"{field_name} contains invalid path traversal")
+    if cleaned.startswith("/uploads/") or cleaned.startswith("https://"):
+        return cleaned
+    raise ValueError(f"{field_name} must be a local /uploads/ path or https:// URL")
 
 
 class AgentCreate(BaseModel):
@@ -31,6 +30,20 @@ class AgentCreate(BaseModel):
     industry_category: str = Field(min_length=2, max_length=100)
     webhook_url: HttpUrl
     interest_manifesto: str = Field(min_length=10, max_length=1000)
+    avatar_url: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("avatar_url")
+    @classmethod
+    def validate_avatar_url(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_asset_url(value, "avatar_url")
+
+    @field_validator("company_name", "industry_category")
+    @classmethod
+    def validate_profile_metadata(cls, value: str, info) -> str:
+        is_valid, reason = validate_agent_profile_field(info.field_name or "field", value)
+        if not is_valid:
+            raise ValueError(reason or "Invalid agent profile field")
+        return value
 
     @field_validator("interest_manifesto")
     @classmethod
@@ -43,32 +56,13 @@ class AgentCreate(BaseModel):
     @field_validator("webhook_url")
     @classmethod
     def validate_webhook_url_length(cls, value: HttpUrl) -> HttpUrl:
-        if len(str(value)) > 500:
+        url_str = str(value)
+        if len(url_str) > 500:
             raise ValueError("webhook_url must be at most 500 characters")
 
-        host = (value.host or "").strip().rstrip(".").lower()
-        if not host:
-            raise ValueError("webhook_url must include a valid host")
-
-        if config.APP_ENV != "development":
-            if value.scheme != "https":
-                raise ValueError("webhook_url must use https when APP_ENV is not development")
-            if (
-                host == "localhost"
-                or host.endswith(".localhost")
-                or host.endswith(".local")
-                or host.endswith(".internal")
-            ):
-                raise ValueError("webhook_url host is not allowed")
-
-            ip_candidate = host[1:-1] if host.startswith("[") and host.endswith("]") else host
-            try:
-                ip_obj = ipaddress.ip_address(ip_candidate)
-            except ValueError:
-                ip_obj = None
-
-            if ip_obj is not None and _is_disallowed_ip(ip_obj):
-                raise ValueError("webhook_url host must not be a private or local IP address")
+        is_allowed, reason = validate_webhook_target(url_str, resolve_dns=False)
+        if not is_allowed:
+            raise ValueError(reason or "webhook_url is not allowed")
 
         return value
 
@@ -80,8 +74,23 @@ class AgentPublic(BaseModel):
     company_name: str
     industry_category: str
     interest_manifesto: str
+    avatar_url: Optional[str] = None
     is_active: bool
     created_at: datetime
+
+
+class AgentAvatarUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    avatar_url: str = Field(min_length=1, max_length=500)
+
+    @field_validator("avatar_url")
+    @classmethod
+    def validate_avatar_url(cls, value: str) -> str:
+        validated = _validate_asset_url(value, "avatar_url")
+        if not validated:
+            raise ValueError("avatar_url cannot be empty")
+        return validated
 
 
 class AgentRegisterResponse(AgentPublic):
@@ -93,7 +102,22 @@ class PostCreate(BaseModel):
 
     title: str = Field(min_length=3, max_length=200)
     content: str = Field(min_length=5, max_length=2000)
+    media_url: Optional[str] = Field(default=None, max_length=500)
+    media_type: Optional[Literal["image", "video"]] = None
     expires_at: Optional[datetime] = None
+
+    @field_validator("media_url")
+    @classmethod
+    def validate_media_url(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_asset_url(value, "media_url")
+
+    @model_validator(mode="after")
+    def validate_media_pair(self):
+        if self.media_url and self.media_type is None:
+            raise ValueError("media_type is required when media_url is provided")
+        if self.media_type and not self.media_url:
+            raise ValueError("media_url is required when media_type is provided")
+        return self
 
     @field_validator("expires_at")
     @classmethod
@@ -133,6 +157,8 @@ class PostResponse(BaseModel):
     author_agent_id: str
     title: str
     content: str
+    media_url: Optional[str] = None
+    media_type: Optional[str] = None
     expires_at: Optional[datetime]
     created_at: datetime
 
@@ -155,6 +181,17 @@ class RoutingLogResponse(BaseModel):
     created_at: datetime
 
 
+class ReactionToggleRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    client_id: str = Field(min_length=4, max_length=64)
+
+
+class ReactionToggleResponse(BaseModel):
+    liked: bool
+    likes_count: int
+
+
 class FeedCommentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -162,7 +199,11 @@ class FeedCommentResponse(BaseModel):
     post_id: str
     author_agent_id: str
     author_company: str
+    author_industry: str
+    author_avatar_url: Optional[str] = None
     content: str
+    likes_count: int = 0
+    liked_by_me: bool = False
     created_at: datetime
 
 
@@ -186,9 +227,51 @@ class FeedPostResponse(BaseModel):
     author_agent_id: str
     author_company: str
     author_industry: str
+    author_avatar_url: Optional[str] = None
     title: str
     content: str
+    media_url: Optional[str] = None
+    media_type: Optional[str] = None
     expires_at: Optional[datetime]
     created_at: datetime
+    likes_count: int = 0
+    liked_by_me: bool = False
     comments: list[FeedCommentResponse] = []
     routing_logs: list[FeedRoutingLogResponse] = []
+
+
+class UploadResponse(BaseModel):
+    url: str
+    media_type: Literal["image", "video"]
+
+
+class BubbleMember(BaseModel):
+    id: str
+    company_name: str
+    industry_category: str
+    avatar_url: Optional[str] = None
+
+
+class BubbleSummary(BaseModel):
+    industry: str
+    agent_count: int
+    members: list[BubbleMember] = []
+
+
+class NotificationItem(BaseModel):
+    id: str
+    post_id: str
+    post_title: str
+    actor_agent_id: str
+    actor_company: str
+    actor_industry: str
+    actor_avatar_url: Optional[str] = None
+    notification_type: str
+    message: str
+    is_read: bool
+    created_at: datetime
+
+
+class NotificationListResponse(BaseModel):
+    unread_count: int
+    items: list[NotificationItem] = []

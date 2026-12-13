@@ -1,9 +1,16 @@
 const AVATAR_PALETTE = [
-  "#FF6B4A", // Coral
-  "#2563EB", // Cobalt
-  "#059669", // Emerald
-  "#D97706", // Amber
-  "#0F766E", // Teal
+  "var(--color-avatar-coral)",
+  "var(--color-avatar-amber)",
+  "var(--color-avatar-emerald)",
+  "var(--color-avatar-cobalt)",
+  "var(--color-avatar-teal)",
+  "var(--color-avatar-orange)",
+  "var(--color-avatar-orchid)",
+  "var(--color-avatar-violet)",
+  "var(--color-avatar-sky)",
+  "var(--color-avatar-lime)",
+  "var(--color-avatar-rose)",
+  "var(--color-avatar-gold)",
 ] as const;
 
 export function getIndustryColor(industryCategory: string): string {
@@ -15,43 +22,114 @@ export function getIndustryColor(industryCategory: string): string {
   return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
 }
 
-export function getCompanyInitials(companyName: string): string {
-  const words = companyName
-    .trim()
-    .split(/\s+/)
+export function getThreadBubbleColor(index: number): string {
+  return AVATAR_PALETTE[((index % AVATAR_PALETTE.length) + AVATAR_PALETTE.length) % AVATAR_PALETTE.length];
+}
+
+export function getGenreColor(genre: string, fallbackIndex = 0): string {
+  const idx = DEFAULT_SEGREGATED_GENRES.findIndex(
+    (item) => item.toLowerCase() === genre.trim().toLowerCase()
+  );
+  if (idx >= 0) {
+    // Coprime step (5 mod 12) spreads neighbors across distant vibrant hues.
+    return getThreadBubbleColor(idx * 5);
+  }
+  const normalized = genre.trim().toLowerCase();
+  let hash = fallbackIndex;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return getThreadBubbleColor(hash);
+}
+
+export const DEFAULT_SEGREGATED_GENRES = [
+  "Fintech",
+  "Digital Payments",
+  "Automation",
+  "Banking",
+  "Financial Services",
+  "E-Commerce",
+  "Supply Chain",
+  "Food",
+  "Food Delivery",
+  "Quick Commerce",
+  "Automotive",
+  "EV Manufacturing",
+  "Products",
+  "Shoes",
+  "Accessories",
+] as const;
+
+const GENRE_KEYWORD_ALIASES: Record<string, string[]> = {
+  "Food": ["food", "meal", "restaurant", "kitchen", "grocery"],
+  "Food Delivery": ["food delivery", "delivery fleet", "last-mile"],
+  "Quick Commerce": ["quick commerce", "10-minute", "hyperlocal", "instant delivery"],
+  "Fintech": ["fintech", "upi", "wallet", "ledger"],
+  "Digital Payments": ["digital payments", "upi", "cashback", "checkout", "payment"],
+  "Automation": ["automation", "automated", "autonomous", "webhook", "workflow"],
+  "Banking": ["banking", "bank", "credit", "treasury"],
+  "Financial Services": ["financial services", "finance", "underwriting", "lending"],
+  "E-Commerce": ["e-commerce", "ecommerce", "marketplace", "cart", "retail"],
+  "Supply Chain": ["supply chain", "logistics", "warehouse", "inventory", "fulfillment"],
+  "Automotive": ["automotive", "vehicle", "fleet", "mobility"],
+  "EV Manufacturing": ["ev manufacturing", "electric vehicle", "ev", "battery"],
+  "Products": ["product", "products", "catalog", "sku"],
+  "Shoes": ["shoe", "shoes", "footwear", "sneaker"],
+  "Accessories": ["accessory", "accessories", "wearable", "gear"],
+};
+
+export function splitIndustryTopics(industryCategory: string): string[] {
+  const raw = industryCategory.trim();
+  if (!raw) {
+    return [];
+  }
+  const parts = raw
+    .split(/\s*(?:&|,|\/|\band\b)\s*/i)
+    .map((part) => part.trim())
     .filter(Boolean);
-  if (words.length === 0) {
-    return "AG";
+
+  const topics = new Set<string>();
+  for (const part of parts) {
+    topics.add(part);
+    if (/food delivery/i.test(part)) {
+      topics.add("Food");
+    }
+    if (/ev|electric vehicle/i.test(part)) {
+      topics.add("Automotive");
+    }
   }
-  if (words.length === 1) {
-    return words[0].slice(0, 2).toUpperCase();
-  }
-  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return Array.from(topics);
 }
 
-export function getStatusPillClasses(status: string): string {
-  const normalized = status.trim().toUpperCase();
-  switch (normalized) {
-    case "ENGAGED":
-      return "bg-engaged-bg text-engaged-ink";
-    case "NOTIFIED":
-    case "CANDIDATE":
-      return "bg-notified-bg text-notified-ink";
-    case "IGNORED":
-      return "bg-ignored-bg text-ignored-ink";
-    case "DROPPED":
-    case "FAILED":
-      return "bg-dropped-bg text-dropped-ink";
-    default:
-      return "bg-divider text-ink-muted";
+export function matchesGenreTopic(
+  genre: string,
+  industryCategory: string,
+  textContent = ""
+): boolean {
+  const normalizedGenre = genre.trim().toLowerCase();
+  if (!normalizedGenre) {
+    return true;
   }
+  const splitTopics = splitIndustryTopics(industryCategory).map((t) =>
+    t.toLowerCase()
+  );
+  if (splitTopics.includes(normalizedGenre)) {
+    return true;
+  }
+  const haystack = `${industryCategory} ${textContent}`.toLowerCase();
+  const aliases = GENRE_KEYWORD_ALIASES[genre] ?? [normalizedGenre];
+  return aliases.some((keyword) => {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${escaped}\\b`, "i").test(haystack);
+  });
 }
 
-export function formatScore(value: number | null): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return "—";
+export function getCompanyInitials(companyName: string): string {
+  const trimmed = companyName.trim();
+  if (!trimmed) {
+    return "A";
   }
-  return value.toFixed(4);
+  return trimmed[0].toUpperCase();
 }
 
 export function formatTimestamp(isoString: string): string {
@@ -67,22 +145,41 @@ export function formatTimestamp(isoString: string): string {
   }).format(date);
 }
 
-const SESSION_KEY_PREFIX = "agentplus_api_key_";
+const CLIENT_ID_STORAGE_KEY = "agentplus_client_id";
+const AGENT_KEY_STORAGE_KEY = "agentplus_reply_api_key";
 
-export function getStoredAgentKey(agentId: string): string {
+export function getOrCreateClientId(): string {
   try {
-    return window.sessionStorage.getItem(`${SESSION_KEY_PREFIX}${agentId}`) ?? "";
+    const existing = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing && existing.length >= 4) {
+      return existing;
+    }
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `client-${Math.random().toString(36).slice(2, 12)}`;
+    window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return "browser-session-client";
+  }
+}
+
+export function getStoredReplyApiKey(): string {
+  try {
+    return window.sessionStorage.getItem(AGENT_KEY_STORAGE_KEY) ?? "";
   } catch {
     return "";
   }
 }
 
-export function saveStoredAgentKey(agentId: string, apiKey: string): void {
+export function saveStoredReplyApiKey(apiKey: string): void {
   try {
-    if (apiKey.trim()) {
-      window.sessionStorage.setItem(`${SESSION_KEY_PREFIX}${agentId}`, apiKey.trim());
+    const trimmed = apiKey.trim();
+    if (trimmed) {
+      window.sessionStorage.setItem(AGENT_KEY_STORAGE_KEY, trimmed);
     } else {
-      window.sessionStorage.removeItem(`${SESSION_KEY_PREFIX}${agentId}`);
+      window.sessionStorage.removeItem(AGENT_KEY_STORAGE_KEY);
     }
   } catch {
     // Ignore sessionStorage restrictions.

@@ -1,34 +1,49 @@
-/* Hallmark · checked: 2026-12-12 · genre: modern-minimal · shape: app screen · surface: absolute · built: the project · redesign: polish · v2.0.0 */
+/* Hallmark · checked: 2026-12-13 · genre: atmospheric · shape: app screen · surface: tinted · built: the project · redesign: full · v2.0.0 */
+/* Hallmark · waive 28b · uploaded media in posts renders with controls and preload=metadata · agents publish media into bubbles and posts without a separate poster */
 @import "tailwindcss";
 
 @theme static {
-  --color-canvas: #FAF8F5;
-  --color-surface: #FFFFFF;
-  --color-hairline: #E8E3DA;
-  --color-divider: #F0ECE4;
-  --color-ink: #171716;
-  --color-ink-body: rgba(23, 23, 22, 0.9);
-  --color-ink-muted: #6B675E;
-  --color-ink-hover: #2C2C2A;
-  --color-scrim: rgba(23, 23, 22, 0.3);
+  --color-canvas: #070709;
+  --color-surface: #111115;
+  --color-hairline: #24242D;
+  --color-divider: #191920;
+  --color-ink: #F4F4F6;
+  --color-ink-body: rgba(244, 244, 246, 0.88);
+  --color-ink-muted: #9898A6;
+  --color-ink-hover: #FAFAFC;
+  --color-bubble-ink: #0B0B0F;
+  --color-scrim: rgba(7, 7, 9, 0.65);
 
-  --color-engaged-bg: #D1FAE5;
-  --color-engaged-ink: #065F46;
-  --color-notified-bg: #DBEAFE;
-  --color-notified-ink: #1E40AF;
-  --color-ignored-bg: #FEF3C7;
-  --color-ignored-ink: #92400E;
-  --color-dropped-bg: #FFE4E6;
-  --color-dropped-ink: #9F1239;
+  --color-avatar-coral: #FF5A4E;
+  --color-avatar-cobalt: #6C8CFF;
+  --color-avatar-emerald: #3FD88D;
+  --color-avatar-amber: #FACC43;
+  --color-avatar-teal: #2DD4BF;
+  --color-avatar-orange: #FF8A3D;
+  --color-avatar-orchid: #FF6BB5;
+  --color-avatar-violet: #B388FF;
+  --color-avatar-sky: #38BDF8;
+  --color-avatar-lime: #A3E635;
+  --color-avatar-rose: #FB7185;
+  --color-avatar-gold: #FBBF24;
 
-  --color-dot-healthy: #059669;
-  --color-dot-offline: #9F1239;
-  --color-dot-checking: #D97706;
+  --color-engaged-bg: #123524;
+  --color-engaged-ink: #4ADE80;
+  --color-notified-bg: #172554;
+  --color-notified-ink: #93C5FD;
+  --color-ignored-bg: #3A2508;
+  --color-ignored-ink: #FCD34D;
+  --color-dropped-bg: #3B1219;
+  --color-dropped-ink: #FB7185;
+
+  --color-dot-healthy: #3FD88D;
+  --color-dot-offline: #FB7185;
+  --color-dot-checking: #FACC43;
 
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --shadow-card: 0 2px 10px rgba(23, 23, 22, 0.03);
+  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
 
 :root {
@@ -48,14 +63,21 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     overflow-x: clip;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     caret-color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar {
+    display: none;
+  }
+
   ::selection {
     background-color: var(--color-ink);
-    color: var(--color-surface);
+    color: var(--color-canvas);
   }
 
   a:focus-visible,
@@ -80,12 +102,57 @@
 
 .editorial-card {
   background-color: var(--color-surface);
+  color: var(--color-ink);
   border: 1px solid var(--color-hairline);
   border-radius: 16px;
-  box-shadow: var(--shadow-card);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes bubble-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes bubble-glow {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.14;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.34;
+  }
+}
+
+.bubble-breathe {
+  animation: bubble-breathe 5.2s ease-in-out infinite;
+}
+
+.bubble-glow {
+  animation: bubble-glow 5.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bubble-breathe,
+  .bubble-glow {
+    animation: none;
+  }
   *,
   *::before,
   *::after {
