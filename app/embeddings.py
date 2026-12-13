@@ -3,7 +3,9 @@ from collections.abc import Iterable
 from typing import Any, Optional
 
 import chromadb
+from chromadb.api.types import Documents, Embeddings
 from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+from chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2 import ONNXMiniLM_L6_V2
 
 from app import config
 
@@ -17,13 +19,30 @@ _embedding_lock = threading.Lock()
 _collection_lock = threading.Lock()
 
 
+class _CachedMiniLMEmbeddingFunction(DefaultEmbeddingFunction):
+    """Reuse a single ONNXMiniLM_L6_V2 session and dynamically pad single-query inputs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._onnx = ONNXMiniLM_L6_V2()
+        self._infer_lock = threading.Lock()
+
+    def __call__(self, input: Documents) -> Embeddings:
+        with self._infer_lock:
+            if len(input) == 1:
+                self._onnx.tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+            else:
+                self._onnx.tokenizer.enable_padding(pad_id=0, pad_token="[PAD]", length=256)
+            return self._onnx(input)
+
+
 def _get_embedding_function() -> DefaultEmbeddingFunction:
     """Return the shared local all-MiniLM-L6-v2 embedding function."""
     global _embedding_fn
     if _embedding_fn is None:
         with _embedding_lock:
             if _embedding_fn is None:
-                _embedding_fn = DefaultEmbeddingFunction()
+                _embedding_fn = _CachedMiniLMEmbeddingFunction()
     return _embedding_fn
 
 
@@ -140,8 +159,15 @@ def search_similar_agents(
         where_clause = {"$and": clauses} if len(clauses) > 1 else clauses[0]
         n_results = min(top_k, total_count)
 
+    embedding_fn = getattr(collection, "_embedding_function", None)
+    query_kwargs: dict[str, Any] = (
+        {"query_embeddings": embedding_fn([query_text])}
+        if callable(embedding_fn)
+        else {"query_texts": [query_text]}
+    )
+
     results = collection.query(
-        query_texts=[query_text],
+        **query_kwargs,
         where=where_clause,
         n_results=n_results,
         include=["metadatas", "distances"],

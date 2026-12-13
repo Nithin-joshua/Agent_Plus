@@ -4,11 +4,13 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 
 from app import config
 from app.agent_graph import run_agent_decision
@@ -24,7 +26,7 @@ WEBHOOK_REPLAY_WINDOW_SECONDS = 300
 
 app = FastAPI(title="Agent+ External Company Agents")
 
-_seen_idempotency_keys: dict[str, float] = {}
+_seen_idempotency_keys: OrderedDict[str, float] = OrderedDict()
 _idempotency_lock = threading.Lock()
 _profiles_cache_lock = threading.Lock()
 _profiles_cache_key: Optional[tuple[Path, int]] = None
@@ -187,11 +189,14 @@ async def receive_webhook(
                 del _seen_idempotency_keys[expired_key]
 
             if dedup_key in _seen_idempotency_keys:
-                return {"status": "duplicate", "company_slug": company_slug}
+                _seen_idempotency_keys.move_to_end(dedup_key)
+                return JSONResponse(
+                    status_code=status.HTTP_200_OK,
+                    content={"status": "duplicate_ignored", "company_slug": company_slug},
+                )
 
-            if len(_seen_idempotency_keys) >= 4096:
-                oldest_key = min(_seen_idempotency_keys, key=_seen_idempotency_keys.__getitem__)
-                del _seen_idempotency_keys[oldest_key]
+            while len(_seen_idempotency_keys) >= 4096:
+                _seen_idempotency_keys.popitem(last=False)
             _seen_idempotency_keys[dedup_key] = now
 
     post_payload = payload.get("post") if isinstance(payload.get("post"), dict) else payload

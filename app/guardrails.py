@@ -124,6 +124,9 @@ def check_post_safety(title: str, content: str) -> tuple[bool, Optional[str]]:
     if injection is not None:
         return False, f"Unsafe post rejected: detected prompt-injection pattern ({injection})"
 
+    if _SUSPICIOUS_HTML_PATTERN.search(combined):
+        return False, "Unsafe post rejected: suspicious HTML or script tag detected"
+
     return True, None
 
 

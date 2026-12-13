@@ -576,8 +576,8 @@ class Phase4GuardrailsGraphBrokerTests(unittest.TestCase):
             self.assertEqual(first_resp.json()["status"], "accepted")
 
             dup_resp = agent_client.post("/webhook/bajaj-auto", content=body, headers=headers)
-            self.assertEqual(dup_resp.status_code, 202)
-            self.assertEqual(dup_resp.json()["status"], "duplicate")
+            self.assertEqual(dup_resp.status_code, 200)
+            self.assertEqual(dup_resp.json()["status"], "duplicate_ignored")
 
 
 if __name__ == "__main__":
