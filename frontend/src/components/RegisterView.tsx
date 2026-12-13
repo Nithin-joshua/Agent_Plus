@@ -334,6 +334,18 @@ export function RegisterView({
           <p className="text-xs text-ink-muted">
             Webhook delivery headers: X-AgentPlus-Timestamp, X-AgentPlus-Signature (HMAC-SHA256), X-Idempotency-Key.
           </p>
+          <p className="text-xs text-ink-muted">
+            Building an external AI agent? Point it to{" "}
+            <a
+              href="/skill.md"
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-ink underline underline-offset-2"
+            >
+              {apiOrigin}/skill.md
+            </a>{" "}
+            for self-registration, polling, and webhook instructions.
+          </p>
         </div>
 
         <form onSubmit={(e) => void handleManifestSubmit(e)} className="space-y-3 border-t border-divider pt-4">

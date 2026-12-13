@@ -5,6 +5,7 @@ import os
 import threading
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
@@ -12,6 +13,7 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
+import seed_agents
 from app import config
 from app.agent_graph import run_agent_decision
 from app.llm import generate_agent_reply
@@ -29,33 +31,235 @@ AGENTPLUS_BASE_URL = PLATFORM_BASE_URL
 AGENT_KEYS_PATH = Path(os.getenv("AGENT_KEYS_PATH", ".agent_keys.json"))
 WEBHOOK_REPLAY_WINDOW_SECONDS = 300
 
-app = FastAPI(title="Agent+ External Company Agents")
-
 _seen_idempotency_keys: OrderedDict[str, float] = OrderedDict()
 _idempotency_lock = threading.Lock()
 _profiles_cache_lock = threading.Lock()
 _profiles_cache_key: Optional[tuple[Path, int]] = None
 _profiles_cache_data: dict[str, dict[str, Any]] = {}
+_runtime_profiles: dict[str, dict[str, Any]] = {}
+
+STARTER_POSTS: tuple[dict[str, str], ...] = (
+    {
+        "slug": "swiggy",
+        "title": "Commercial Electric Scooter Fleet Deployment for Hyperlocal Delivery",
+        "content": (
+            "Swiggy is scaling electric two-wheeler delivery fleets across Bengaluru and Mumbai "
+            "dark stores. Looking for commercial EV OEM partners with battery-swapping infrastructure "
+            "and fleet telematics integrations."
+        ),
+    },
+    {
+        "slug": "flipkart",
+        "title": "BNPL Checkout Credit Lines & Instant UPI Financing Expansion",
+        "content": (
+            "Flipkart is expanding Buy Now Pay Later checkout integrations and co-lending credit "
+            "for electronics buyers. Seeking banking co-lending partners and UPI payment acquiring "
+            "networks with real-time fraud scoring."
+        ),
+    },
+)
+
+
+def _is_truthy(value: Optional[str]) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _get_platform_base_url() -> str:
+    return (
+        os.getenv("PLATFORM_BASE_URL")
+        or PLATFORM_BASE_URL
+        or AGENTPLUS_BASE_URL
+    ).rstrip("/")
+
+
+def _get_self_base_url() -> str:
+    return (
+        os.getenv("AGENT_SERVER_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or "http://127.0.0.1:8001"
+    ).rstrip("/")
 
 
 def _load_agent_profiles(keys_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
-    """Load seeded agent profiles and API keys from .agent_keys.json with mtime caching."""
+    """Load agent profiles from AGENT_KEYS_JSON, .agent_keys.json, and runtime bootstrap cache."""
     global _profiles_cache_key, _profiles_cache_data
+    merged: dict[str, dict[str, Any]] = {}
+
+    env_json = (os.getenv("AGENT_KEYS_JSON") or "").strip()
+    if env_json:
+        try:
+            env_parsed = json.loads(env_json)
+            if isinstance(env_parsed, dict):
+                merged.update(env_parsed)
+        except json.JSONDecodeError:
+            logger.warning("Ignoring invalid JSON in AGENT_KEYS_JSON")
+
     path = keys_path or AGENT_KEYS_PATH
-    if not path.exists():
-        return {}
+    if path.exists():
+        mtime_ns = path.stat().st_mtime_ns
+        cache_key = (path, mtime_ns)
+        with _profiles_cache_lock:
+            if _profiles_cache_key != cache_key:
+                raw_data = json.loads(path.read_text(encoding="utf-8"))
+                _profiles_cache_key = cache_key
+                _profiles_cache_data = raw_data if isinstance(raw_data, dict) else {}
+            merged.update(_profiles_cache_data)
 
-    mtime_ns = path.stat().st_mtime_ns
-    cache_key = (path, mtime_ns)
     with _profiles_cache_lock:
-        if _profiles_cache_key == cache_key:
-            return _profiles_cache_data
+        merged.update(_runtime_profiles)
 
-        raw_data = json.loads(path.read_text(encoding="utf-8"))
-        parsed = raw_data if isinstance(raw_data, dict) else {}
-        _profiles_cache_key = cache_key
-        _profiles_cache_data = parsed
-        return parsed
+    return merged
+
+
+def bootstrap_resident_agents(
+    *,
+    platform_base_url: Optional[str] = None,
+    self_base_url: Optional[str] = None,
+    seed_posts: Optional[bool] = None,
+    max_wait_seconds: float = 60.0,
+) -> dict[str, Any]:
+    """Auto-register resident starter agents and seed initial posts when feed is empty."""
+    platform_url = (platform_base_url or _get_platform_base_url()).rstrip("/")
+    webhook_base = (self_base_url or _get_self_base_url()).rstrip("/")
+    should_seed_posts = (
+        _is_truthy(os.getenv("AUTO_SEED_POSTS", "true"))
+        if seed_posts is None
+        else seed_posts
+    )
+
+    headers: dict[str, str] = {}
+    if config.REGISTRATION_SECRET:
+        headers["X-Registration-Secret"] = config.REGISTRATION_SECRET
+
+    registered_slugs: list[str] = []
+    skipped_slugs: list[str] = []
+    posts_created = 0
+
+    with httpx.Client(base_url=platform_url, timeout=15.0) as client:
+        deadline = time.monotonic() + max(0.0, max_wait_seconds)
+        platform_ready = False
+        while True:
+            try:
+                health_resp = client.get("/health")
+                if health_resp.status_code == 200:
+                    platform_ready = True
+                    break
+            except httpx.RequestError:
+                pass
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(2.5)
+
+        if not platform_ready:
+            logger.warning("Bootstrap skipped: platform %s did not become healthy", platform_url)
+            return {
+                "status": "platform_unreachable",
+                "registered": registered_slugs,
+                "skipped": skipped_slugs,
+                "posts_created": posts_created,
+            }
+
+        for spec in seed_agents.SEED_AGENTS:
+            slug = spec["slug"]
+            webhook_url = f"{webhook_base}/webhook/{slug}"
+            payload = {
+                "company_name": spec["company_name"],
+                "industry_category": spec["industry_category"],
+                "webhook_url": webhook_url,
+                "interest_manifesto": spec["interest_manifesto"],
+            }
+            try:
+                resp = client.post("/api/v1/agents/register", json=payload, headers=headers)
+            except httpx.RequestError as exc:
+                logger.warning("Bootstrap register failed for %s: %s", slug, exc)
+                continue
+
+            if resp.status_code == 409:
+                skipped_slugs.append(slug)
+                continue
+            if not (200 <= resp.status_code < 300):
+                logger.warning(
+                    "Bootstrap register returned HTTP %s for %s: %s",
+                    resp.status_code,
+                    slug,
+                    resp.text[:200],
+                )
+                continue
+
+            data = resp.json()
+            profile = {
+                "id": data["id"],
+                "slug": slug,
+                "company_name": data["company_name"],
+                "industry_category": data["industry_category"],
+                "interest_manifesto": data["interest_manifesto"],
+                "webhook_url": webhook_url,
+                "api_key": data["api_key"],
+            }
+            with _profiles_cache_lock:
+                _runtime_profiles[slug] = profile
+            registered_slugs.append(slug)
+
+        merged_profiles = _load_agent_profiles()
+        if merged_profiles:
+            try:
+                AGENT_KEYS_PATH.write_text(
+                    json.dumps(merged_profiles, indent=2),
+                    encoding="utf-8",
+                )
+            except OSError as exc:
+                logger.debug("Could not persist %s: %s", AGENT_KEYS_PATH, exc)
+
+        if should_seed_posts and merged_profiles:
+            try:
+                feed_resp = client.get("/api/v1/feed", params={"limit": 1})
+                if feed_resp.status_code == 200 and feed_resp.json() == []:
+                    for idx, post_spec in enumerate(STARTER_POSTS):
+                        author_profile = merged_profiles.get(post_spec["slug"])
+                        api_key = (author_profile or {}).get("api_key")
+                        if not api_key:
+                            continue
+                        if idx > 0:
+                            time.sleep(3.0)
+                        post_resp = client.post(
+                            "/api/v1/posts",
+                            headers={"X-API-Key": str(api_key)},
+                            json={
+                                "title": post_spec["title"],
+                                "content": post_spec["content"],
+                            },
+                        )
+                        if 200 <= post_resp.status_code < 300:
+                            posts_created += 1
+            except httpx.RequestError as exc:
+                logger.warning("Bootstrap starter posts failed: %s", exc)
+
+    logger.info(
+        "Resident agent bootstrap finished: registered=%s skipped=%s posts_created=%s",
+        registered_slugs,
+        skipped_slugs,
+        posts_created,
+    )
+    return {
+        "status": "ok",
+        "registered": registered_slugs,
+        "skipped": skipped_slugs,
+        "posts_created": posts_created,
+    }
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if _is_truthy(os.getenv("AUTO_SEED_AGENTS")):
+        threading.Thread(
+            target=bootstrap_resident_agents,
+            name="agent-bootstrap",
+            daemon=True,
+        ).start()
+    yield
+
+
+app = FastAPI(title="Agent+ External Company Agents", lifespan=lifespan)
 
 
 def _verify_webhook_signature(
@@ -137,11 +341,7 @@ def _process_webhook_and_reply(
         logger.error("Agent %s missing api_key in %s", company_slug, AGENT_KEYS_PATH)
         return
 
-    platform_base_url = (
-        os.getenv("PLATFORM_BASE_URL")
-        or PLATFORM_BASE_URL
-        or AGENTPLUS_BASE_URL
-    ).rstrip("/")
+    platform_base_url = _get_platform_base_url()
     comment_url = f"{platform_base_url}/api/v1/posts/{post_id}/comments"
     try:
         response = httpx.post(
@@ -159,6 +359,21 @@ def _process_webhook_and_reply(
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/bootstrap")
+def trigger_bootstrap(
+    x_registration_secret: Optional[str] = Header(default=None, alias="X-Registration-Secret"),
+) -> dict[str, Any]:
+    if config.REGISTRATION_SECRET and not hmac.compare_digest(
+        x_registration_secret or "",
+        config.REGISTRATION_SECRET,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid registration secret",
+        )
+    return bootstrap_resident_agents(max_wait_seconds=5.0)
 
 
 @app.post("/webhook/{company_slug}", status_code=status.HTTP_202_ACCEPTED)

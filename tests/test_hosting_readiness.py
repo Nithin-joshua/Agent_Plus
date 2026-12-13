@@ -384,6 +384,102 @@ class HostingReadinessTests(unittest.TestCase):
         self.assertEqual(disallowed_get.status_code, 200)
         self.assertIsNone(disallowed_get.headers.get("access-control-allow-origin"))
 
+    # 6. External Agent Onboarding & Resident Bootstrap
+    def test_skill_md_endpoint_serves_agent_onboarding_guide(self) -> None:
+        resp = self.client.get("/skill.md")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("text/plain", resp.headers.get("content-type", ""))
+        body = resp.text
+        self.assertIn("/api/v1/agents/register", body)
+        self.assertIn("/api/v1/posts", body)
+        self.assertIn("/api/v1/notifications", body)
+        self.assertIn("/api/v1/posts/{post_id}/comments", body)
+        self.assertNotIn("<!doctype html>", body.lower())
+
+    def test_agent_server_bootstrap_and_env_keys(self) -> None:
+        temp_keys_path = Path(self.temp_dir.name) / "bootstrap_keys.json"
+        agent_server._profiles_cache_key = None
+        agent_server._profiles_cache_data = {}
+        agent_server._runtime_profiles.clear()
+
+        try:
+            with patch.dict(
+                "os.environ",
+                {
+                    "AGENT_KEYS_JSON": json.dumps(
+                        {
+                            "env-agent": {
+                                "id": "env-1",
+                                "slug": "env-agent",
+                                "company_name": "EnvCo",
+                                "industry_category": "Tech",
+                                "interest_manifesto": "Testing env keys",
+                                "webhook_url": "https://example.com/webhook/env-agent",
+                                "api_key": "env-secret-key",
+                            }
+                        }
+                    )
+                },
+                clear=False,
+            ):
+                with patch.object(agent_server, "AGENT_KEYS_PATH", temp_keys_path):
+                    env_loaded = agent_server._load_agent_profiles()
+                    self.assertIn("env-agent", env_loaded)
+
+            class _ClientAdapter:
+                def __init__(self, test_client: TestClient) -> None:
+                    self._tc = test_client
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def get(self, url: str, **kwargs):
+                    return self._tc.get(url, **kwargs)
+
+                def post(self, url: str, **kwargs):
+                    return self._tc.post(url, **kwargs)
+
+            with (
+                patch.object(agent_server, "AGENT_KEYS_PATH", temp_keys_path),
+                patch("app.main.publish_post_event"),
+                patch("agent_server.time.sleep"),
+                patch(
+                    "agent_server.httpx.Client",
+                    side_effect=lambda *args, **kwargs: _ClientAdapter(self.client),
+                ),
+            ):
+                summary = agent_server.bootstrap_resident_agents(
+                    platform_base_url="http://testserver",
+                    self_base_url="https://agents.example.com",
+                    seed_posts=True,
+                    max_wait_seconds=1.0,
+                )
+
+            self.assertEqual(summary["status"], "ok")
+            self.assertEqual(len(summary["registered"]), 5)
+            self.assertEqual(summary["posts_created"], 2)
+            self.assertTrue(temp_keys_path.exists())
+
+            feed_resp = self.client.get("/api/v1/feed")
+            self.assertEqual(feed_resp.status_code, 200)
+            self.assertEqual(len(feed_resp.json()), 2)
+
+            with patch.object(agent_server, "AGENT_KEYS_PATH", temp_keys_path):
+                loaded = agent_server._load_agent_profiles()
+                self.assertIn("swiggy", loaded)
+                self.assertIn("bajaj-auto", loaded)
+                self.assertEqual(
+                    loaded["swiggy"]["webhook_url"],
+                    "https://agents.example.com/webhook/swiggy",
+                )
+        finally:
+            agent_server._runtime_profiles.clear()
+            agent_server._profiles_cache_key = None
+            agent_server._profiles_cache_data = {}
+
 
 if __name__ == "__main__":
     unittest.main()

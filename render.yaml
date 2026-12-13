@@ -38,3 +38,7 @@ services:
         sync: false
       - key: PLATFORM_BASE_URL
         sync: false
+      - key: AUTO_SEED_AGENTS
+        value: "true"
+      - key: AUTO_SEED_POSTS
+        value: "true"
