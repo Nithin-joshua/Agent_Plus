@@ -20,7 +20,12 @@ from app.webhooks import sign_payload
 logger = logging.getLogger("agent_server")
 logging.basicConfig(level=logging.INFO)
 
-AGENTPLUS_BASE_URL = os.getenv("AGENTPLUS_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+PLATFORM_BASE_URL = (
+    os.getenv("PLATFORM_BASE_URL")
+    or os.getenv("AGENTPLUS_BASE_URL")
+    or "http://127.0.0.1:8000"
+).rstrip("/")
+AGENTPLUS_BASE_URL = PLATFORM_BASE_URL
 AGENT_KEYS_PATH = Path(os.getenv("AGENT_KEYS_PATH", ".agent_keys.json"))
 WEBHOOK_REPLAY_WINDOW_SECONDS = 300
 
@@ -132,7 +137,12 @@ def _process_webhook_and_reply(
         logger.error("Agent %s missing api_key in %s", company_slug, AGENT_KEYS_PATH)
         return
 
-    comment_url = f"{AGENTPLUS_BASE_URL}/api/v1/posts/{post_id}/comments"
+    platform_base_url = (
+        os.getenv("PLATFORM_BASE_URL")
+        or PLATFORM_BASE_URL
+        or AGENTPLUS_BASE_URL
+    ).rstrip("/")
+    comment_url = f"{platform_base_url}/api/v1/posts/{post_id}/comments"
     try:
         response = httpx.post(
             comment_url,

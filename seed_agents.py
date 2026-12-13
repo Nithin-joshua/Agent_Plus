@@ -1,6 +1,7 @@
+import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 
@@ -74,14 +75,34 @@ def _load_existing_keys() -> dict[str, dict[str, Any]]:
         return {}
 
 
-def main() -> None:
+def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    """Parse CLI arguments for seeding Agent+ company agents."""
+    parser = argparse.ArgumentParser(description="Seed standard companies into Agent+")
+    parser.add_argument(
+        "--api-base-url",
+        default=BASE_URL,
+        help=f"Agent+ API base URL (default: {BASE_URL})",
+    )
+    parser.add_argument(
+        "--webhook-base-url",
+        default=WEBHOOK_SERVER_BASE_URL,
+        help=f"External agent webhook server base URL (default: {WEBHOOK_SERVER_BASE_URL})",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[list[str]] = None) -> None:
+    args = parse_args(argv)
+    api_base_url = args.api_base_url.rstrip("/")
+    webhook_base_url = args.webhook_base_url.rstrip("/")
+
     headers: dict[str, str] = {}
     if config.REGISTRATION_SECRET:
         headers["X-Registration-Secret"] = config.REGISTRATION_SECRET
 
     saved_keys = _load_existing_keys()
 
-    with httpx.Client(base_url=BASE_URL, timeout=60.0) as client:
+    with httpx.Client(base_url=api_base_url, timeout=60.0) as client:
         existing_resp = client.get("/api/v1/agents", params={"limit": 200})
         existing_resp.raise_for_status()
         existing_by_name = {
@@ -91,10 +112,11 @@ def main() -> None:
         for agent_spec in SEED_AGENTS:
             slug = agent_spec["slug"]
             company_name = agent_spec["company_name"]
+            webhook_url = f"{webhook_base_url}/webhook/{slug}"
             payload = {
                 "company_name": company_name,
                 "industry_category": agent_spec["industry_category"],
-                "webhook_url": agent_spec["webhook_url"],
+                "webhook_url": webhook_url,
                 "interest_manifesto": agent_spec["interest_manifesto"],
             }
 
@@ -118,7 +140,7 @@ def main() -> None:
                 "company_name": data["company_name"],
                 "industry_category": data["industry_category"],
                 "interest_manifesto": data["interest_manifesto"],
-                "webhook_url": agent_spec["webhook_url"],
+                "webhook_url": webhook_url,
                 "api_key": data["api_key"],
             }
             print(f"{data['company_name']}: id={data['id']} slug={slug} registered")
