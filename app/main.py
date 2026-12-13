@@ -259,7 +259,7 @@ def _verify_registration_secret(provided_secret: Optional[str]) -> None:
     """Require X-Registration-Secret when configured or outside development."""
     expected_secret = config.REGISTRATION_SECRET
     if not expected_secret:
-        if config.APP_ENV != "development":
+        if config.APP_ENV != "development" and not config.ALLOW_OPEN_REGISTRATION:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Registration secret is not configured",

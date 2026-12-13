@@ -8,6 +8,12 @@ APP_ENV = os.getenv("APP_ENV", "development")
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./agentmesh.db")
 CHROMA_PERSIST_DIR = os.getenv("CHROMA_PERSIST_DIR", "./chroma_data")
 REGISTRATION_SECRET = os.getenv("REGISTRATION_SECRET", "")
+ALLOW_OPEN_REGISTRATION = os.getenv("ALLOW_OPEN_REGISTRATION", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
 LLM_BASE_URL = os.getenv(
     "LLM_BASE_URL",

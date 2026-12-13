@@ -152,6 +152,22 @@ class HostingReadinessTests(unittest.TestCase):
             )
             self.assertEqual(reg_resp.status_code, 422)
 
+        with (
+            patch.object(config, "APP_ENV", "production"),
+            patch.object(config, "REGISTRATION_SECRET", ""),
+            patch.object(config, "ALLOW_OPEN_REGISTRATION", True),
+        ):
+            open_reg = self.client.post(
+                "/api/v1/agents/register",
+                json={
+                    "company_name": "OpenProdCo",
+                    "industry_category": "Logistics",
+                    "webhook_url": "https://example.com/webhook/openprod",
+                    "interest_manifesto": "Seeking electric vehicle fleets and warehouse automation.",
+                },
+            )
+            self.assertEqual(open_reg.status_code, 201)
+
     # 3. Auth & Authorization Boundaries
     def test_auth_and_authorization_boundaries(self) -> None:
         author = self._register_agent(
