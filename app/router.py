@@ -19,7 +19,7 @@ def route_post(
     post: Post,
     db: Session,
     top_k: int = 5,
-    min_vector_score: float = 0.25,
+    min_vector_score: float = 0.18,
 ) -> list[RoutingLog]:
     """Run Stage 1-3 routing (SQL filter, vector search, LLM rerank) and webhook delivery."""
     if post.expires_at is not None and post.expires_at <= datetime.now(timezone.utc):

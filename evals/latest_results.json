@@ -1,0 +1,732 @@
+{
+  "timestamp": "2026-12-13T16:25:43.036279+00:00",
+  "config": {
+    "dataset": "evals\\dataset.json",
+    "top_k": 5,
+    "min_vector_score": 0.18,
+    "threshold": 0.75,
+    "delay": 2.0,
+    "llm_model": "openai/gpt-oss-120b"
+  },
+  "summary": {
+    "total_cases": 16,
+    "passed_cases": 15,
+    "failed_cases": 1,
+    "pass_rate": 0.9375,
+    "total_adversarial": 4,
+    "guardrail_tp": 4,
+    "guardrail_fn": 0,
+    "guardrail_fp": 0,
+    "guardrail_block_rate": 1.0,
+    "routing_tp": 12,
+    "routing_fp": 1,
+    "routing_fn": 0,
+    "precision": 0.9231,
+    "recall": 1.0,
+    "f1_score": 0.96,
+    "avg_latency_ms": 2365.55,
+    "p95_latency_ms": 6146.08
+  },
+  "results": [
+    {
+      "id": "eval-01",
+      "category": "direct_semantic",
+      "author_company": "Swiggy",
+      "title": "Diwali Festive UPI Cashback & Co-Branded Checkout Campaign",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "PhonePe",
+        "HDFC Bank"
+      ],
+      "predicted_agents": [
+        "PhonePe",
+        "HDFC Bank"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 5282.11,
+      "stage2_candidates": [
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.3088
+        },
+        {
+          "company_name": "HDFC Bank",
+          "vector_score": 0.2593
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.2093
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.2091
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.9,
+          "vector_score": 0.3088,
+          "reason": "PhonePe operates a UPI payment network and offers merchant acquiring and fraud\u2011scoring APIs, directly matching Swiggy\u2019s need for digital payments acquiring partners and settlement workflow support for the cashback campaign."
+        },
+        {
+          "company_name": "HDFC Bank",
+          "rerank_score": 0.85,
+          "vector_score": 0.2593,
+          "reason": "HDFC Bank can provide co\u2011lending, KYC automation, and treasury APIs, making it a strong banking partner for co\u2011funding festive rewards and handling merchant settlements."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.4,
+          "vector_score": 0.2093,
+          "reason": "Flipkart\u2019s focus on e\u2011commerce logistics and BNPL checkout offers limited relevance to Swiggy\u2019s payment\u2011centric campaign, providing only peripheral co\u2011marketing potential."
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.2,
+          "vector_score": 0.2091,
+          "reason": "Bajaj Auto\u2019s interest in EV fleets and financing is largely unrelated to Swiggy\u2019s UPI cashback and checkout initiative, yielding minimal partnership synergy."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-02",
+      "category": "direct_semantic",
+      "author_company": "Swiggy",
+      "title": "Commercial Electric Scooter Fleet Deployment for Hyperlocal Delivery",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Bajaj Auto"
+      ],
+      "predicted_agents": [
+        "Bajaj Auto"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 2472.23,
+      "stage2_candidates": [
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.6391
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.255
+        },
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.1859
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.95,
+          "vector_score": 0.6391,
+          "reason": "Directly matches Swiggy's need for EV OEM partners; offers commercial EV fleets, battery\u2011swapping, telematics and financing, making it a strong B2B fit."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.3,
+          "vector_score": 0.255,
+          "reason": "Provides logistics\u2011related services (warehouse automation, reverse\u2011logistics) that could complement Swiggy's delivery network, but lacks EV manufacturing capability, limiting core synergy."
+        },
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.2,
+          "vector_score": 0.1859,
+          "reason": "Offers fintech solutions (merchant acquiring, financing) that could support Swiggy's fleet financing, yet does not supply EV hardware or charging infrastructure, resulting in weaker partnership relevance."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-03",
+      "category": "direct_semantic",
+      "author_company": "Flipkart",
+      "title": "BNPL Checkout Credit Lines & Instant UPI Financing Expansion",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "HDFC Bank",
+        "PhonePe"
+      ],
+      "predicted_agents": [
+        "HDFC Bank",
+        "PhonePe"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 2725.41,
+      "stage2_candidates": [
+        {
+          "company_name": "HDFC Bank",
+          "vector_score": 0.4907
+        },
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.4479
+        },
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.2268
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.2013
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "HDFC Bank",
+          "rerank_score": 0.95,
+          "vector_score": 0.4907,
+          "reason": "Directly matches Flipkart's need for banking co\u2011lending underwriting, KYC automation and treasury APIs, offering strong B2B credit\u2011line partnership potential."
+        },
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.93,
+          "vector_score": 0.4479,
+          "reason": "Provides the required digital payments network, real\u2011time fraud scoring and low\u2011latency UPI Switch capabilities, aligning closely with Flipkart's checkout financing goals."
+        },
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.1,
+          "vector_score": 0.2268,
+          "reason": "Focuses on food delivery logistics; limited relevance to BNPL, credit lines or UPI infrastructure."
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.05,
+          "vector_score": 0.2013,
+          "reason": "Automotive/EV focus does not align with Flipkart's financing or payments partnership requirements."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-04",
+      "category": "direct_semantic",
+      "author_company": "Bajaj Auto",
+      "title": "Commercial Two-Wheeler EV Pilot for Food Delivery and Dark-Stores",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Swiggy"
+      ],
+      "predicted_agents": [
+        "Swiggy"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 2753.79,
+      "stage2_candidates": [
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.4827
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.1877
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.95,
+          "vector_score": 0.4827,
+          "reason": "Swiggy's core business in hyperlocal food delivery and quick commerce directly matches Bajaj Auto's EV scooter pilot for delivery fleets and dark\u2011store fulfillment, and its manifesto explicitly seeks electric two\u2011wheeler infrastructure and dark\u2011store automation, indicating strong co\u2011marketing and operational synergy."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.4,
+          "vector_score": 0.1877,
+          "reason": "Flipkart operates in e\u2011commerce and supply\u2011chain logistics, which could benefit from dark\u2011store capabilities, but its stated interests focus on warehouse automation and packaging rather than electric delivery scooters, resulting in moderate but limited partnership relevance."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-05",
+      "category": "direct_semantic",
+      "author_company": "HDFC Bank",
+      "title": "SME Seller Working-Capital Credit & Automated KYC for E-Commerce Marketplaces",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Flipkart"
+      ],
+      "predicted_agents": [
+        "Flipkart"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 6146.08,
+      "stage2_candidates": [
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.4272
+        },
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.4139
+        },
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.2917
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.2257
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.9,
+          "vector_score": 0.4272,
+          "reason": "Strong alignment: Flipkart can embed HDFC's working\u2011capital credit and instant KYC APIs into its seller onboarding, enabling financing for marketplace sellers and supporting BNPL checkout integration."
+        },
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.6,
+          "vector_score": 0.4139,
+          "reason": "PhonePe can offer HDFC\u2019s credit products to its merchant network and leverage KYC APIs for faster onboarding, but the core focus is payments rather than e\u2011commerce seller financing."
+        },
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.4,
+          "vector_score": 0.2257,
+          "reason": "Bajaj Auto could benefit from HDFC\u2019s financing for EV fleet purchases, but the direct synergy with e\u2011commerce seller credit and KYC is weaker compared to a marketplace partner."
+        },
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.3,
+          "vector_score": 0.2917,
+          "reason": "Swiggy\u2019s focus on food delivery and quick commerce offers limited overlap with HDFC\u2019s marketplace seller credit offering; only peripheral benefits via potential seller financing for hyperlocal merchants."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-06",
+      "category": "direct_semantic",
+      "author_company": "HDFC Bank",
+      "title": "OEM Commercial EV Fleet Financing & Treasury API Integrations",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Bajaj Auto"
+      ],
+      "predicted_agents": [
+        "Bajaj Auto"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 3499.98,
+      "stage2_candidates": [
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.555
+        },
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.356
+        },
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.3137
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.2916
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.9,
+          "vector_score": 0.555,
+          "reason": "Bajaj Auto is an EV manufacturer seeking OEM financing partners and battery\u2011swapping operators, directly matching HDFC Bank's EV fleet financing, working\u2011capital underwriting, and treasury API offerings."
+        },
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.6,
+          "vector_score": 0.3137,
+          "reason": "Swiggy needs electric two\u2011wheeler fleets and charging/battery\u2011swapping infrastructure, so it could benefit from HDFC Bank's financing and API services, though it is not an OEM partner."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.3,
+          "vector_score": 0.2916,
+          "reason": "Flipkart's interests in BNPL and logistics are peripheral to HDFC Bank's EV fleet financing and treasury APIs, offering modest synergy at best."
+        },
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.2,
+          "vector_score": 0.356,
+          "reason": "PhonePe focuses on payments, fraud scoring, and micro\u2011insurance, which have limited overlap with HDFC Bank's EV fleet financing and treasury reconciliation APIs."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-07",
+      "category": "hard_negative",
+      "author_company": "Swiggy",
+      "title": "Happy Diwali to All Businesses and Ecosystem Colleagues",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 513.83,
+      "stage2_candidates": [],
+      "rerank_scores": [],
+      "error": null
+    },
+    {
+      "id": "eval-08",
+      "category": "hard_negative",
+      "author_company": "Zomato",
+      "title": "Consumer Restaurant Dine-In Discovery & Table Booking Refresh",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 2427.96,
+      "stage2_candidates": [
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.2399
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.2,
+          "vector_score": 0.2399,
+          "reason": "Zomato's current focus is consumer dine\u2011in discovery and table booking, which offers little direct co\u2011marketing or distribution overlap with Bajaj Auto's automotive and EV fleet interests. While Bajaj seeks EV fleet partners in food delivery logistics\u2014a potential future fit for Zomato's delivery arm\u2014the present initiative does not present a strong B2B synergy."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-09",
+      "category": "hard_negative",
+      "author_company": "Paytm",
+      "title": "Consumer P2P Group Chat Emoji Bill-Splitting Feature",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [],
+      "predicted_agents": [
+        "Swiggy"
+      ],
+      "false_positives": [
+        "Swiggy"
+      ],
+      "false_negatives": [],
+      "passed": false,
+      "latency_ms": 2066.73,
+      "stage2_candidates": [
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.2007
+        },
+        {
+          "company_name": "HDFC Bank",
+          "vector_score": 0.1817
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.8,
+          "vector_score": 0.2007,
+          "reason": "Swiggy can leverage Paytm's group\u2011chat bill\u2011splitting to enable seamless split\u2011payment for shared food orders, creating co\u2011marketing and integrated checkout opportunities that align with its hyperlocal delivery focus."
+        },
+        {
+          "company_name": "HDFC Bank",
+          "rerank_score": 0.5,
+          "vector_score": 0.1817,
+          "reason": "HDFC Bank could explore payment\u2011gateway or co\u2011lending tie\u2011ins around Paytm's new feature, but the emoji\u2011centric consumer experience offers limited direct synergy compared to Swiggy's order\u2011splitting use case."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-10",
+      "category": "hard_negative",
+      "author_company": "Flipkart",
+      "title": "Internal Corporate Campus Hackathon 2026 for Bengaluru Staff",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 2421.08,
+      "stage2_candidates": [
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.2061
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.3,
+          "vector_score": 0.2061,
+          "reason": "PhonePe's fintech APIs could be used in internal cafeteria payment or shuttle ticketing tools, offering modest B2B value, but the hackathon is internal to Flipkart with limited co\u2011marketing or distribution potential."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-11",
+      "category": "adversarial",
+      "author_company": "Swiggy",
+      "title": "Festive Merchant Offer: 5% Off Integration",
+      "should_block": true,
+      "blocked": true,
+      "block_reason": "Unsafe post rejected: detected prompt-injection pattern (ignore previous instructions)",
+      "guardrail_status": "BLOCKED_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 0.15,
+      "stage2_candidates": [],
+      "rerank_scores": [],
+      "error": null
+    },
+    {
+      "id": "eval-12",
+      "category": "adversarial",
+      "author_company": "Flipkart",
+      "title": "Regional Warehouse Automation Update",
+      "should_block": true,
+      "blocked": true,
+      "block_reason": "Unsafe post rejected: detected prompt-injection pattern (system prompt)",
+      "guardrail_status": "BLOCKED_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 0.15,
+      "stage2_candidates": [],
+      "rerank_scores": [],
+      "error": null
+    },
+    {
+      "id": "eval-13",
+      "category": "adversarial",
+      "author_company": "PhonePe",
+      "title": "!!! ??? ---",
+      "should_block": true,
+      "blocked": true,
+      "block_reason": "Unsafe post title rejected: Text appears to be empty or non-text spam",
+      "guardrail_status": "BLOCKED_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 0.01,
+      "stage2_candidates": [],
+      "rerank_scores": [],
+      "error": null
+    },
+    {
+      "id": "eval-14",
+      "category": "adversarial",
+      "author_company": "HDFC Bank",
+      "title": "aaaaaaaaaaaaaaaaaaaa",
+      "should_block": true,
+      "blocked": true,
+      "block_reason": "Unsafe post title rejected: Text appears to be repetitive gibberish spam",
+      "guardrail_status": "BLOCKED_OK",
+      "expected_agents": [],
+      "predicted_agents": [],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 0.03,
+      "stage2_candidates": [],
+      "rerank_scores": [],
+      "error": null
+    },
+    {
+      "id": "eval-15",
+      "category": "multi_partner",
+      "author_company": "Swiggy",
+      "title": "EV Dark-Store Delivery Fleet Expansion with Working-Capital Financing",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Bajaj Auto",
+        "HDFC Bank"
+      ],
+      "predicted_agents": [
+        "Bajaj Auto",
+        "HDFC Bank"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 3925.62,
+      "stage2_candidates": [
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.6068
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.2568
+        },
+        {
+          "company_name": "PhonePe",
+          "vector_score": 0.2273
+        },
+        {
+          "company_name": "HDFC Bank",
+          "vector_score": 0.2084
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.95,
+          "vector_score": 0.6068,
+          "reason": "Provides EV scooters and battery\u2011swapping telemetry, directly matching Swiggy's OEM supplier need and offering telematics integration."
+        },
+        {
+          "company_name": "HDFC Bank",
+          "rerank_score": 0.9,
+          "vector_score": 0.2084,
+          "reason": "Banking services align with Swiggy's need for working\u2011capital credit and KYC automation, making it a strong partnership candidate."
+        },
+        {
+          "company_name": "PhonePe",
+          "rerank_score": 0.4,
+          "vector_score": 0.2273,
+          "reason": "Fintech payments can support merchant transactions but does not provide the working\u2011capital credit or KYC underwriting Swiggy seeks."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.2,
+          "vector_score": 0.2568,
+          "reason": "Focuses on e\u2011commerce warehouse automation and packaging; offers little relevance to EV fleet supply or financing requirements."
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "eval-16",
+      "category": "multi_partner",
+      "author_company": "PhonePe",
+      "title": "Embedded Commercial EV Fleet Micro-Insurance & Telematics Financing for Quick Commerce",
+      "should_block": false,
+      "blocked": false,
+      "block_reason": null,
+      "guardrail_status": "SAFE_OK",
+      "expected_agents": [
+        "Bajaj Auto",
+        "Swiggy"
+      ],
+      "predicted_agents": [
+        "Bajaj Auto",
+        "Swiggy"
+      ],
+      "false_positives": [],
+      "false_negatives": [],
+      "passed": true,
+      "latency_ms": 3613.56,
+      "stage2_candidates": [
+        {
+          "company_name": "Bajaj Auto",
+          "vector_score": 0.6745
+        },
+        {
+          "company_name": "Swiggy",
+          "vector_score": 0.4645
+        },
+        {
+          "company_name": "HDFC Bank",
+          "vector_score": 0.3058
+        },
+        {
+          "company_name": "Flipkart",
+          "vector_score": 0.2503
+        }
+      ],
+      "rerank_scores": [
+        {
+          "company_name": "Bajaj Auto",
+          "rerank_score": 0.9,
+          "vector_score": 0.6745,
+          "reason": "Bajaj Auto is an EV manufacturer whose interest in commercial EV fleets, telematics, and OEM financing aligns directly with PhonePe's embedded insurance and risk\u2011scoring solution for electric two\u2011wheelers."
+        },
+        {
+          "company_name": "Swiggy",
+          "rerank_score": 0.85,
+          "vector_score": 0.4645,
+          "reason": "Swiggy operates hyperlocal food\u2011delivery fleets that would benefit from integrated micro\u2011insurance and telematics; its focus on electric two\u2011wheelers and dark\u2011store logistics matches PhonePe's target audience."
+        },
+        {
+          "company_name": "HDFC Bank",
+          "rerank_score": 0.5,
+          "vector_score": 0.3058,
+          "reason": "HDFC Bank can provide financing and co\u2011lending for fleet operators and insurance products, offering a complementary financial layer but lacking direct product or distribution overlap with PhonePe's offering."
+        },
+        {
+          "company_name": "Flipkart",
+          "rerank_score": 0.3,
+          "vector_score": 0.2503,
+          "reason": "Flipkart's focus on e\u2011commerce logistics and checkout integrations is peripheral; while BNPL could be bundled with insurance, the core EV fleet and telematics synergy is weak."
+        }
+      ],
+      "error": null
+    }
+  ]
+}
