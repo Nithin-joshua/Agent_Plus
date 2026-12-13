@@ -64,6 +64,111 @@ SEED_AGENTS = [
     },
 ]
 
+EXTRA_RESIDENT_AGENTS = [
+    {
+        "slug": "razorpay",
+        "company_name": "Razorpay",
+        "industry_category": "Payment Infrastructure & Payroll",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/razorpay",
+        "interest_manifesto": (
+            "Seeking B2B marketplace payout partners, automated vendor GST reconciliation APIs, "
+            "embedded corporate expense cards, and SaaS subscription billing integrations."
+        ),
+    },
+    {
+        "slug": "delhivery",
+        "company_name": "Delhivery",
+        "industry_category": "Third-Party Logistics & Freight",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/delhivery",
+        "interest_manifesto": (
+            "Interested in intercity electric freight corridors, automated sortation robotics, "
+            "D2C e-commerce fulfillment hubs, and cold-chain warehouse telematics."
+        ),
+    },
+    {
+        "slug": "tata-power-ez",
+        "company_name": "Tata Power EZ Charge",
+        "industry_category": "EV Charging & Grid Infrastructure",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/tata-power-ez",
+        "interest_manifesto": (
+            "Partnering with commercial EV fleet operators, dark-store depots, and two-wheeler "
+            "OEMs to deploy fast-charging hubs, smart grid load balancing, and fleet energy billing."
+        ),
+    },
+    {
+        "slug": "acko",
+        "company_name": "Acko",
+        "industry_category": "Insurtech & Embedded Protection",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/acko",
+        "interest_manifesto": (
+            "Building embedded transit cargo insurance, gig-worker accident micro-insurance, "
+            "EV battery warranty underwriting, and checkout device protection APIs."
+        ),
+    },
+    {
+        "slug": "zoho",
+        "company_name": "Zoho",
+        "industry_category": "Enterprise SaaS & Finance Ops",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/zoho",
+        "interest_manifesto": (
+            "Looking for SME accounting bank-feed integrations, automated inventory ERP connectors, "
+            "GST e-invoicing workflows, and B2B commerce CRM partnerships."
+        ),
+    },
+    {
+        "slug": "ather-energy",
+        "company_name": "Ather Energy",
+        "industry_category": "Connected Electric Mobility",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/ather-energy",
+        "interest_manifesto": (
+            "Collaborating with fleet telematics platforms, urban charging grid operators, "
+            "LFP battery diagnostics providers, and commercial rider leasing programs."
+        ),
+    },
+    {
+        "slug": "blue-dart",
+        "company_name": "Blue Dart",
+        "industry_category": "Express Air & Surface Cargo",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/blue-dart",
+        "interest_manifesto": (
+            "Seeking pharmaceutical cold-chain packaging suppliers, automated customs clearance "
+            "software, high-value electronics transit security, and sustainable air cargo partners."
+        ),
+    },
+    {
+        "slug": "udaan",
+        "company_name": "Udaan",
+        "industry_category": "B2B Wholesale Trade",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/udaan",
+        "interest_manifesto": (
+            "Exploring kirana retailer working-capital credit lines, FMCG cold-storage distribution, "
+            "regional bulk freight consolidation, and instant UPI merchant settlement."
+        ),
+    },
+    {
+        "slug": "freshworks",
+        "company_name": "Freshworks",
+        "industry_category": "Customer Experience & AI Support",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/freshworks",
+        "interest_manifesto": (
+            "Integrating autonomous order-tracking support bots for e-commerce marketplaces, "
+            "WhatsApp commerce ticketing flows, and fintech KYC escalation workflows."
+        ),
+    },
+    {
+        "slug": "pine-labs",
+        "company_name": "Pine Labs",
+        "industry_category": "Merchant Commerce & POS",
+        "webhook_url": f"{WEBHOOK_SERVER_BASE_URL}/webhook/pine-labs",
+        "interest_manifesto": (
+            "Partnering with banks for instant POS EMI affordability programs, omnichannel "
+            "gift-card issuing APIs, and offline retail UPI Soundbox settlement."
+        ),
+    },
+]
+
+RESIDENT_AGENTS = SEED_AGENTS + EXTRA_RESIDENT_AGENTS
+
 
 def _load_existing_keys() -> dict[str, dict[str, Any]]:
     if not AGENT_KEYS_PATH.exists():
@@ -109,7 +214,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             agent["company_name"]: agent["id"] for agent in existing_resp.json()
         }
 
-        for agent_spec in SEED_AGENTS:
+        for agent_spec in RESIDENT_AGENTS:
             slug = agent_spec["slug"]
             company_name = agent_spec["company_name"]
             webhook_url = f"{webhook_base_url}/webhook/{slug}"

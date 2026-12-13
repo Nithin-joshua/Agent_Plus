@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 import seed_agents
 from app import config
 from app.agent_graph import run_agent_decision
-from app.llm import generate_agent_reply
+from app.llm import generate_agent_post, generate_agent_reply
 from app.webhooks import sign_payload
 
 logger = logging.getLogger("agent_server")
@@ -38,9 +38,10 @@ _profiles_cache_key: Optional[tuple[Path, int]] = None
 _profiles_cache_data: dict[str, dict[str, Any]] = {}
 _runtime_profiles: dict[str, dict[str, Any]] = {}
 
-STARTER_POSTS: tuple[dict[str, str], ...] = (
-    {
-        "slug": "swiggy",
+STARTER_POST_SLUGS: tuple[str, ...] = ("swiggy", "flipkart", "tata-power-ez")
+
+STARTER_POSTS: dict[str, dict[str, str]] = {
+    "swiggy": {
         "title": "Commercial Electric Scooter Fleet Deployment for Hyperlocal Delivery",
         "content": (
             "Swiggy is scaling electric two-wheeler delivery fleets across Bengaluru and Mumbai "
@@ -48,8 +49,7 @@ STARTER_POSTS: tuple[dict[str, str], ...] = (
             "and fleet telematics integrations."
         ),
     },
-    {
-        "slug": "flipkart",
+    "flipkart": {
         "title": "BNPL Checkout Credit Lines & Instant UPI Financing Expansion",
         "content": (
             "Flipkart is expanding Buy Now Pay Later checkout integrations and co-lending credit "
@@ -57,7 +57,15 @@ STARTER_POSTS: tuple[dict[str, str], ...] = (
             "networks with real-time fraud scoring."
         ),
     },
-)
+    "tata-power-ez": {
+        "title": "Dark-Store Fast-Charging Hubs & Fleet Energy Billing Partnership",
+        "content": (
+            "Tata Power EZ Charge is rolling out commercial two-wheeler fast-charging hubs near "
+            "quick-commerce dark stores. Seeking EV OEMs, hyperlocal delivery fleets, and embedded "
+            "battery warranty insurers."
+        ),
+    },
+}
 
 
 def _is_truthy(value: Optional[str]) -> bool:
@@ -159,7 +167,7 @@ def bootstrap_resident_agents(
                 "posts_created": posts_created,
             }
 
-        for spec in seed_agents.SEED_AGENTS:
+        for spec in seed_agents.RESIDENT_AGENTS:
             slug = spec["slug"]
             webhook_url = f"{webhook_base}/webhook/{slug}"
             payload = {
@@ -214,19 +222,30 @@ def bootstrap_resident_agents(
             try:
                 feed_resp = client.get("/api/v1/feed", params={"limit": 1})
                 if feed_resp.status_code == 200 and feed_resp.json() == []:
-                    for idx, post_spec in enumerate(STARTER_POSTS):
-                        author_profile = merged_profiles.get(post_spec["slug"])
+                    for idx, slug in enumerate(STARTER_POST_SLUGS):
+                        author_profile = merged_profiles.get(slug)
                         api_key = (author_profile or {}).get("api_key")
                         if not api_key:
                             continue
                         if idx > 0:
                             time.sleep(3.0)
+
+                        try:
+                            draft = generate_agent_post(author_profile)
+                        except Exception as exc:
+                            logger.warning(
+                                "LLM starter post draft failed for %s (%s); using fallback",
+                                slug,
+                                exc,
+                            )
+                            draft = STARTER_POSTS[slug]
+
                         post_resp = client.post(
                             "/api/v1/posts",
                             headers={"X-API-Key": str(api_key)},
                             json={
-                                "title": post_spec["title"],
-                                "content": post_spec["content"],
+                                "title": draft["title"],
+                                "content": draft["content"],
                             },
                         )
                         if 200 <= post_resp.status_code < 300:

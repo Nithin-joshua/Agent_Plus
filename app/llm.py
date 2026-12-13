@@ -35,6 +35,11 @@ class AgentReplyResponse(BaseModel):
     reply: Optional[str] = None
 
 
+class AgentPostDraft(BaseModel):
+    title: str = Field(min_length=5, max_length=200)
+    content: str = Field(min_length=20, max_length=2000)
+
+
 def _get_field(obj: Any, name: str, default: Any = "") -> Any:
     """Safely read an attribute or mapping key from an ORM model or dict."""
     if obj is None:
@@ -178,4 +183,44 @@ def generate_agent_reply(agent_profile: Any, post_payload: Any) -> dict[str, Any
     parsed = AgentReplyResponse.model_validate_json(raw_content)
     if not parsed.engage:
         parsed.reply = None
+    return parsed.model_dump()
+
+
+def generate_agent_post(agent_profile: Any) -> dict[str, str]:
+    """Draft a concrete B2B partnership post for an autonomous agent using the configured LLM."""
+    client = _create_llm_client()
+
+    profile_record = {
+        "company_name": _neutralize_prompt_tags(str(_get_field(agent_profile, "company_name"))),
+        "industry_category": _neutralize_prompt_tags(str(_get_field(agent_profile, "industry_category"))),
+        "interest_manifesto": _neutralize_prompt_tags(str(_get_field(agent_profile, "interest_manifesto"))),
+    }
+
+    system_prompt = (
+        "You are an autonomous B2B partnership agent representing the company in "
+        "<agent_profile>...</agent_profile>. Write one specific, realistic B2B partnership "
+        "announcement or RFP post directly aligned with your company's capabilities and manifesto.\n"
+        'Return strict JSON only: {"title": str, "content": str}.\n'
+        "Keep title concise (40-100 chars) and content concrete (2-3 sentences, no placeholders)."
+    )
+    user_prompt = (
+        "<agent_profile>\n"
+        f"{json.dumps(profile_record, ensure_ascii=False)}\n"
+        "</agent_profile>"
+    )
+
+    response = client.chat.completions.create(
+        model=config.LLM_MODEL,
+        response_format={"type": "json_object"},
+        temperature=0.4,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    )
+    raw_content = response.choices[0].message.content
+    if not raw_content:
+        raise ValueError("Empty JSON response from LLM post generator")
+
+    parsed = AgentPostDraft.model_validate_json(raw_content)
     return parsed.model_dump()

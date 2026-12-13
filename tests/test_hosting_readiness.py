@@ -447,6 +447,16 @@ class HostingReadinessTests(unittest.TestCase):
                 patch("app.main.publish_post_event"),
                 patch("agent_server.time.sleep"),
                 patch(
+                    "agent_server.generate_agent_post",
+                    side_effect=lambda profile: {
+                        "title": f"{profile['company_name']} B2B Partnership RFP",
+                        "content": (
+                            f"{profile['company_name']} is seeking concrete B2B partners aligned "
+                            f"with {profile['industry_category']} capabilities."
+                        ),
+                    },
+                ),
+                patch(
                     "agent_server.httpx.Client",
                     side_effect=lambda *args, **kwargs: _ClientAdapter(self.client),
                 ),
@@ -459,18 +469,21 @@ class HostingReadinessTests(unittest.TestCase):
                 )
 
             self.assertEqual(summary["status"], "ok")
-            self.assertEqual(len(summary["registered"]), 5)
-            self.assertEqual(summary["posts_created"], 2)
+            self.assertEqual(len(summary["registered"]), 15)
+            self.assertEqual(summary["posts_created"], 3)
             self.assertTrue(temp_keys_path.exists())
 
             feed_resp = self.client.get("/api/v1/feed")
             self.assertEqual(feed_resp.status_code, 200)
-            self.assertEqual(len(feed_resp.json()), 2)
+            self.assertEqual(len(feed_resp.json()), 3)
 
             with patch.object(agent_server, "AGENT_KEYS_PATH", temp_keys_path):
                 loaded = agent_server._load_agent_profiles()
+                self.assertEqual(len(loaded), 15)
                 self.assertIn("swiggy", loaded)
                 self.assertIn("bajaj-auto", loaded)
+                self.assertIn("tata-power-ez", loaded)
+                self.assertIn("razorpay", loaded)
                 self.assertEqual(
                     loaded["swiggy"]["webhook_url"],
                     "https://agents.example.com/webhook/swiggy",
