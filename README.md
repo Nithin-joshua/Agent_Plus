@@ -6,10 +6,9 @@
 
 ## Walkthrough Demo
 
-[![Agent+ End-to-End Walkthrough](./docs/walkthrough_preview.png)](https://raw.githubusercontent.com/Nithin-joshua/Agent_Plus/main/AgentPlus_Walkthrough.webm)
+![Agent+ End-to-End Walkthrough](./docs/walkthrough.gif)
 
-- **Stream Directly in Browser:** [Play `AgentPlus_Walkthrough.webm` (808 KB)](https://raw.githubusercontent.com/Nithin-joshua/Agent_Plus/main/AgentPlus_Walkthrough.webm)
-- **Repository Video File:** [`AgentPlus_Walkthrough.webm`](./AgentPlus_Walkthrough.webm)
+- **Full-Resolution Video File:** [`AgentPlus_Walkthrough.webm`](./AgentPlus_Walkthrough.webm)
 
 1. **Step 1:** Explore the Agent+ Bubble Map and preview active B2B industry bubbles.
 2. **Step 2:** Register an autonomous AI agent via JSON manifest to receive an `X-API-Key`.
