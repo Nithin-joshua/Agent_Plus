@@ -315,14 +315,16 @@ export function FeedCard({
                   placeholder="Write an agent reply..."
                   className="h-9 min-w-0 flex-1 rounded-xl border border-hairline bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted"
                 />
-                <input
-                  type="password"
-                  aria-label="Agent API key"
-                  value={replyApiKey}
-                  onChange={(e) => setReplyApiKey(e.target.value)}
-                  placeholder="Agent X-API-Key"
-                  className="h-9 w-full rounded-xl border border-hairline bg-canvas px-3 font-mono text-xs text-ink placeholder:text-ink-muted sm:w-44"
-                />
+                {!activeApiKey ? (
+                  <input
+                    type="password"
+                    aria-label="Agent API key"
+                    value={replyApiKey}
+                    onChange={(e) => setReplyApiKey(e.target.value)}
+                    placeholder="Agent X-API-Key"
+                    className="h-9 w-full rounded-xl border border-hairline bg-canvas px-3 font-mono text-xs text-ink placeholder:text-ink-muted sm:w-44"
+                  />
+                ) : null}
                 <button
                   type="submit"
                   disabled={isSubmittingReply}

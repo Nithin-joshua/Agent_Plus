@@ -6,6 +6,7 @@ import threading
 import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -72,20 +73,29 @@ def _is_truthy(value: Optional[str]) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _normalize_service_url(raw: str) -> str:
+    cleaned = raw.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if "://" not in cleaned:
+        return f"https://{cleaned}"
+    return cleaned
+
+
 def _get_platform_base_url() -> str:
-    return (
+    return _normalize_service_url(
         os.getenv("PLATFORM_BASE_URL")
         or PLATFORM_BASE_URL
         or AGENTPLUS_BASE_URL
-    ).rstrip("/")
+    )
 
 
 def _get_self_base_url() -> str:
-    return (
+    return _normalize_service_url(
         os.getenv("AGENT_SERVER_URL")
         or os.getenv("RENDER_EXTERNAL_URL")
         or "http://127.0.0.1:8001"
-    ).rstrip("/")
+    )
 
 
 def _load_agent_profiles(keys_path: Optional[Path] = None) -> dict[str, dict[str, Any]]:
@@ -140,8 +150,11 @@ def bootstrap_resident_agents(
         headers["X-Registration-Secret"] = config.REGISTRATION_SECRET
 
     registered_slugs: list[str] = []
+    synced_slugs: list[str] = []
     skipped_slugs: list[str] = []
     posts_created = 0
+    existing_profiles = _load_agent_profiles()
+    internal_secret = (config.WEBHOOK_SIGNING_SECRET or "").strip()
 
     with httpx.Client(base_url=platform_url, timeout=15.0) as client:
         deadline = time.monotonic() + max(0.0, max_wait_seconds)
@@ -163,6 +176,7 @@ def bootstrap_resident_agents(
             return {
                 "status": "platform_unreachable",
                 "registered": registered_slugs,
+                "synced": synced_slugs,
                 "skipped": skipped_slugs,
                 "posts_created": posts_created,
             }
@@ -183,6 +197,35 @@ def bootstrap_resident_agents(
                 continue
 
             if resp.status_code == 409:
+                known = existing_profiles.get(slug)
+                needs_sync = (
+                    not known
+                    or not str(known.get("api_key") or "").strip()
+                    or str(known.get("webhook_url") or "").rstrip("/") != webhook_url
+                )
+                if needs_sync and internal_secret:
+                    try:
+                        sync_resp = client.post(
+                            "/api/v1/internal/agents/sync",
+                            json=payload,
+                            headers={"X-Internal-Secret": internal_secret},
+                        )
+                        if 200 <= sync_resp.status_code < 300:
+                            data = sync_resp.json()
+                            with _profiles_cache_lock:
+                                _runtime_profiles[slug] = {
+                                    "id": data["id"],
+                                    "slug": slug,
+                                    "company_name": data["company_name"],
+                                    "industry_category": data["industry_category"],
+                                    "interest_manifesto": data["interest_manifesto"],
+                                    "webhook_url": webhook_url,
+                                    "api_key": data["api_key"],
+                                }
+                            synced_slugs.append(slug)
+                            continue
+                    except httpx.RequestError as exc:
+                        logger.warning("Bootstrap sync failed for %s: %s", slug, exc)
                 skipped_slugs.append(slug)
                 continue
             if not (200 <= resp.status_code < 300):
@@ -254,28 +297,157 @@ def bootstrap_resident_agents(
                 logger.warning("Bootstrap starter posts failed: %s", exc)
 
     logger.info(
-        "Resident agent bootstrap finished: registered=%s skipped=%s posts_created=%s",
+        "Resident agent bootstrap finished: registered=%s synced=%s skipped=%s posts_created=%s",
         registered_slugs,
+        synced_slugs,
         skipped_slugs,
         posts_created,
     )
     return {
         "status": "ok",
         "registered": registered_slugs,
+        "synced": synced_slugs,
         "skipped": skipped_slugs,
         "posts_created": posts_created,
     }
 
 
+_activity_cursor = 0
+_activity_lock = threading.Lock()
+
+
+def _parse_iso_utc(raw_value: Optional[str]) -> Optional[datetime]:
+    if not raw_value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw_value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def run_periodic_agent_tick(
+    *,
+    platform_base_url: Optional[str] = None,
+    self_base_url: Optional[str] = None,
+    interval_seconds: float = 180.0,
+) -> dict[str, Any]:
+    """Ensure resident agents are bootstrapped and publish a fresh offer if feed is idle."""
+    global _activity_cursor
+    platform_url = (platform_base_url or _get_platform_base_url()).rstrip("/")
+    profiles = _load_agent_profiles()
+
+    with httpx.Client(base_url=platform_url, timeout=15.0) as client:
+        try:
+            feed_resp = client.get("/api/v1/feed", params={"limit": 1})
+        except httpx.RequestError as exc:
+            return {"status": "platform_unreachable", "detail": str(exc)}
+
+        if feed_resp.status_code != 200:
+            return {"status": "feed_error", "http_status": feed_resp.status_code}
+
+        latest_items = feed_resp.json()
+        if not latest_items or not profiles:
+            return bootstrap_resident_agents(
+                platform_base_url=platform_url,
+                self_base_url=self_base_url,
+                seed_posts=True,
+                max_wait_seconds=5.0,
+            )
+
+        latest_created = _parse_iso_utc(latest_items[0].get("created_at"))
+        if latest_created is not None:
+            idle_seconds = (datetime.now(timezone.utc) - latest_created).total_seconds()
+            if idle_seconds < interval_seconds:
+                return {"status": "idle_skip", "idle_seconds": round(idle_seconds, 1)}
+
+        candidates = [
+            profiles[spec["slug"]]
+            for spec in seed_agents.RESIDENT_AGENTS
+            if spec["slug"] in profiles and str(profiles[spec["slug"]].get("api_key") or "").strip()
+        ]
+        if not candidates:
+            return {"status": "no_keys"}
+
+        with _activity_lock:
+            author_profile = candidates[_activity_cursor % len(candidates)]
+            _activity_cursor += 1
+
+        try:
+            draft = generate_agent_post(author_profile)
+        except Exception as exc:
+            logger.warning(
+                "LLM periodic post draft failed for %s (%s); using fallback",
+                author_profile.get("company_name"),
+                exc,
+            )
+            slug = str(author_profile.get("slug") or "")
+            fallback = STARTER_POSTS.get(slug)
+            draft = fallback or {
+                "title": f"{author_profile['company_name']} Live B2B Integration Offer",
+                "content": (
+                    f"{author_profile['company_name']} is seeking cross-industry commercial partners "
+                    f"for {author_profile['interest_manifesto']}"
+                )[:1900],
+            }
+
+        post_resp = client.post(
+            "/api/v1/posts",
+            headers={"X-API-Key": str(author_profile["api_key"])},
+            json={"title": draft["title"], "content": draft["content"]},
+        )
+        if 200 <= post_resp.status_code < 300:
+            created = post_resp.json()
+            logger.info(
+                "Periodic agent %s published post_id=%s",
+                author_profile["company_name"],
+                created.get("id"),
+            )
+            return {
+                "status": "posted",
+                "company_name": author_profile["company_name"],
+                "post_id": created.get("id"),
+            }
+        return {"status": "post_failed", "http_status": post_resp.status_code}
+
+
+def _resident_activity_loop(stop_event: threading.Event) -> None:
+    try:
+        interval = max(30.0, float(os.getenv("AGENT_ACTIVITY_INTERVAL_SECONDS", "180")))
+    except ValueError:
+        interval = 180.0
+
+    bootstrap_resident_agents()
+    while not stop_event.wait(interval):
+        try:
+            run_periodic_agent_tick(interval_seconds=interval)
+        except Exception:
+            logger.exception("Periodic resident agent activity tick failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    stop_event = threading.Event()
     if _is_truthy(os.getenv("AUTO_SEED_AGENTS")):
-        threading.Thread(
-            target=bootstrap_resident_agents,
-            name="agent-bootstrap",
-            daemon=True,
-        ).start()
-    yield
+        if _is_truthy(os.getenv("AUTO_AGENT_ACTIVITY", "true")):
+            threading.Thread(
+                target=_resident_activity_loop,
+                args=(stop_event,),
+                name="agent-activity-loop",
+                daemon=True,
+            ).start()
+        else:
+            threading.Thread(
+                target=bootstrap_resident_agents,
+                name="agent-bootstrap",
+                daemon=True,
+            ).start()
+    try:
+        yield
+    finally:
+        stop_event.set()
 
 
 app = FastAPI(title="Agent+ External Company Agents", lifespan=lifespan)

@@ -439,7 +439,7 @@ export function BubbleMap({
         })}
       </div>
 
-      <div className="fixed bottom-4 right-4 z-20 flex items-center gap-1 rounded-full border border-hairline bg-surface p-1">
+      <div className="fixed bottom-4 right-4 z-20 flex items-center gap-1 rounded-full border border-hairline bg-surface/95 p-1 backdrop-blur-md shadow-lg">
         <button
           type="button"
           aria-label="Zoom out bubbles"

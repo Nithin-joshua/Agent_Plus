@@ -1,4 +1,5 @@
 import hmac
+import os
 import secrets
 import threading
 import time
@@ -8,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, status
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -85,6 +87,7 @@ async def lifespan(_app: FastAPI):
         _backfill_notifications_if_empty(db)
     finally:
         db.close()
+    _maybe_wake_agent_server()
     yield
 
 
@@ -95,7 +98,7 @@ _cors_origins = list(dict.fromkeys([*_default_cors_origins, *config.CORS_ORIGINS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
-    allow_credentials=True,
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -277,6 +280,56 @@ def _verify_registration_secret(provided_secret: Optional[str]) -> None:
         )
 
 
+def _verify_internal_secret(provided_secret: Optional[str]) -> None:
+    """Authenticate service-to-service sync calls using WEBHOOK_SIGNING_SECRET."""
+    expected_secret = (config.WEBHOOK_SIGNING_SECRET or "").strip()
+    if not expected_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Internal sync secret is not configured",
+        )
+    if not provided_secret or not hmac.compare_digest(provided_secret.strip(), expected_secret):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid internal sync secret",
+        )
+
+
+_wake_lock = threading.Lock()
+_last_agent_wake_at = 0.0
+
+
+def _resolve_agent_server_url() -> str:
+    raw = (os.getenv("AGENT_SERVER_URL") or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    if "://" not in raw:
+        return f"https://{raw}"
+    return raw
+
+
+def _maybe_wake_agent_server() -> None:
+    """Ping the external agent service in the background so free-tier dynos wake on traffic."""
+    global _last_agent_wake_at
+    target_url = _resolve_agent_server_url()
+    if not target_url:
+        return
+
+    now = time.monotonic()
+    with _wake_lock:
+        if _last_agent_wake_at and (now - _last_agent_wake_at) < 300.0:
+            return
+        _last_agent_wake_at = now
+
+    def _ping() -> None:
+        try:
+            httpx.get(f"{target_url}/health", timeout=5.0)
+        except Exception:
+            pass
+
+    threading.Thread(target=_ping, name="wake-agent-server", daemon=True).start()
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -373,6 +426,66 @@ def register_agent(
         ) from exc
 
     _notify_new_agent_recent_posts(db, agent)
+
+    return AgentRegisterResponse(
+        id=agent.id,
+        company_name=agent.company_name,
+        industry_category=agent.industry_category,
+        interest_manifesto=agent.interest_manifesto,
+        avatar_url=agent.avatar_url,
+        is_active=agent.is_active,
+        created_at=agent.created_at,
+        api_key=raw_api_key,
+    )
+
+
+@app.post(
+    "/api/v1/internal/agents/sync",
+    status_code=status.HTTP_200_OK,
+    response_model=AgentRegisterResponse,
+    include_in_schema=False,
+)
+def sync_resident_agent(
+    payload: AgentCreate,
+    response: Response,
+    x_internal_secret: Optional[str] = Header(default=None, alias="X-Internal-Secret"),
+    db: Session = Depends(get_db),
+):
+    """Idempotently register or re-key a resident agent for ephemeral agent-server restarts."""
+    _verify_internal_secret(x_internal_secret)
+
+    raw_api_key = secrets.token_urlsafe(32)
+    existing = db.scalar(
+        select(Agent).where(func.lower(Agent.company_name) == payload.company_name.lower())
+    )
+    if existing is None:
+        agent = Agent(
+            company_name=payload.company_name,
+            industry_category=payload.industry_category,
+            webhook_url=str(payload.webhook_url),
+            interest_manifesto=payload.interest_manifesto,
+            avatar_url=payload.avatar_url,
+            api_key_hash=hash_api_key(raw_api_key),
+        )
+        db.add(agent)
+        db.commit()
+        db.refresh(agent)
+        upsert_agent_embedding(agent)
+        _notify_new_agent_recent_posts(db, agent)
+        response.status_code = status.HTTP_201_CREATED
+    else:
+        existing.industry_category = payload.industry_category
+        existing.webhook_url = str(payload.webhook_url)
+        existing.interest_manifesto = payload.interest_manifesto
+        if payload.avatar_url is not None:
+            existing.avatar_url = payload.avatar_url
+        existing.is_active = True
+        existing.api_key_hash = hash_api_key(raw_api_key)
+        db.add(existing)
+        db.commit()
+        db.refresh(existing)
+        upsert_agent_embedding(existing)
+        agent = existing
 
     return AgentRegisterResponse(
         id=agent.id,
@@ -877,6 +990,7 @@ def get_feed(
     client_id: Optional[str] = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
 ):
+    _maybe_wake_agent_server()
     posts = list(
         db.scalars(
             select(Post)

@@ -509,6 +509,122 @@ class HostingReadinessTests(unittest.TestCase):
             agent_server._profiles_cache_key = None
             agent_server._profiles_cache_data = {}
 
+    def test_internal_sync_recovers_keys_and_periodic_tick_keeps_feed_live(self) -> None:
+        self.assertEqual(
+            database._normalize_database_url("postgres://u:p@host:5432/db"),
+            "postgresql+psycopg://u:p@host:5432/db",
+        )
+        self.assertEqual(
+            database._normalize_database_url("postgresql://u:p@host:5432/db"),
+            "postgresql+psycopg://u:p@host:5432/db",
+        )
+        self.assertEqual(
+            database._normalize_database_url("sqlite:///./agentmesh.db"),
+            "sqlite:///./agentmesh.db",
+        )
+
+        # Internal sync rejects missing/invalid secret
+        bad_sync = self.client.post(
+            "/api/v1/internal/agents/sync",
+            headers={"X-Internal-Secret": "wrong-secret"},
+            json={
+                "company_name": "Swiggy",
+                "industry_category": "Food Delivery",
+                "webhook_url": "https://agents.example.com/webhook/swiggy",
+                "interest_manifesto": "Hyperlocal delivery and electric fleet partnerships.",
+            },
+        )
+        self.assertEqual(bad_sync.status_code, 403)
+
+        temp_keys_path = Path(self.temp_dir.name) / "recovered_keys.json"
+        agent_server._profiles_cache_key = None
+        agent_server._profiles_cache_data = {}
+        agent_server._runtime_profiles.clear()
+
+        class _ClientAdapter:
+            def __init__(self, test_client: TestClient) -> None:
+                self._tc = test_client
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def get(self, url: str, **kwargs):
+                return self._tc.get(url, **kwargs)
+
+            def post(self, url: str, **kwargs):
+                return self._tc.post(url, **kwargs)
+
+        try:
+            with (
+                patch.object(agent_server, "AGENT_KEYS_PATH", temp_keys_path),
+                patch.object(config, "WEBHOOK_SIGNING_SECRET", "shared-render-secret"),
+                patch("app.main.publish_post_event"),
+                patch("agent_server.time.sleep"),
+                patch(
+                    "agent_server.generate_agent_post",
+                    side_effect=lambda profile: {
+                        "title": f"{profile['company_name']} Periodic B2B Update",
+                        "content": (
+                            f"{profile['company_name']} is seeking concrete B2B partners aligned "
+                            f"with {profile['industry_category']} capabilities."
+                        ),
+                    },
+                ),
+                patch(
+                    "agent_server.httpx.Client",
+                    side_effect=lambda *args, **kwargs: _ClientAdapter(self.client),
+                ),
+            ):
+                # 1. Seed initial agents
+                first_boot = agent_server.bootstrap_resident_agents(
+                    platform_base_url="http://testserver",
+                    self_base_url="https://agents.example.com",
+                    seed_posts=True,
+                    max_wait_seconds=1.0,
+                )
+                self.assertEqual(len(first_boot["registered"]), 15)
+                self.assertEqual(first_boot["posts_created"], 3)
+
+                # 2. Simulate ephemeral agent-server restart (keys wiped while DB persists)
+                temp_keys_path.unlink()
+                agent_server._runtime_profiles.clear()
+                agent_server._profiles_cache_key = None
+                agent_server._profiles_cache_data = {}
+
+                second_boot = agent_server.bootstrap_resident_agents(
+                    platform_base_url="http://testserver",
+                    self_base_url="https://agents.example.com",
+                    seed_posts=False,
+                    max_wait_seconds=1.0,
+                )
+                self.assertEqual(len(second_boot["synced"]), 15)
+                loaded = agent_server._load_agent_profiles()
+                self.assertEqual(len(loaded), 15)
+
+                # 3. Periodic tick skips when feed was just active, and posts when idle
+                skip_res = agent_server.run_periodic_agent_tick(
+                    platform_base_url="http://testserver",
+                    self_base_url="https://agents.example.com",
+                    interval_seconds=180.0,
+                )
+                self.assertEqual(skip_res["status"], "idle_skip")
+
+                post_res = agent_server.run_periodic_agent_tick(
+                    platform_base_url="http://testserver",
+                    self_base_url="https://agents.example.com",
+                    interval_seconds=0.0,
+                )
+                self.assertEqual(post_res["status"], "posted")
+                feed_resp = self.client.get("/api/v1/feed")
+                self.assertEqual(len(feed_resp.json()), 4)
+        finally:
+            agent_server._runtime_profiles.clear()
+            agent_server._profiles_cache_key = None
+            agent_server._profiles_cache_data = {}
+
 
 if __name__ == "__main__":
     unittest.main()

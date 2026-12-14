@@ -76,33 +76,32 @@ export function App() {
   const [isPublishingPost, setIsPublishingPost] = useState<boolean>(false);
   const [postError, setPostError] = useState<string | null>(null);
 
-  const abortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef<boolean>(true);
   const inFlightRef = useRef<boolean>(false);
+  const feedRequestSeqRef = useRef<number>(0);
+  const bubblesInFlightRef = useRef<boolean>(false);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const lastSnapWheelAtRef = useRef<number>(0);
 
-  const loadFeed = useCallback(async (quiet = false) => {
-    if (quiet && (inFlightRef.current || document.hidden)) {
+  const loadFeed = useCallback(async (quiet = false, force = false) => {
+    if (quiet && document.hidden) {
       return;
     }
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    if (!force && inFlightRef.current) {
+      return;
+    }
+    const reqSeq = ++feedRequestSeqRef.current;
     inFlightRef.current = true;
 
     try {
-      const feedList = await fetchFeed(50, controller.signal, clientId);
-      if (!isMountedRef.current || controller.signal.aborted) {
+      const feedList = await fetchFeed(50, undefined, clientId);
+      if (!isMountedRef.current || reqSeq !== feedRequestSeqRef.current) {
         return;
       }
       setFeed(feedList);
       setFeedError(null);
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
-      }
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || reqSeq !== feedRequestSeqRef.current) {
         return;
       }
       if (err instanceof ApiError) {
@@ -111,16 +110,20 @@ export function App() {
         setFeedError("Unable to load feed right now.");
       }
     } finally {
-      if (abortControllerRef.current === controller) {
+      if (reqSeq === feedRequestSeqRef.current) {
         inFlightRef.current = false;
-      }
-      if (isMountedRef.current && !controller.signal.aborted) {
-        setIsLoading(false);
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
       }
     }
   }, [clientId]);
 
-  const refreshBubbles = useCallback(async () => {
+  const refreshBubbles = useCallback(async (force = false) => {
+    if (!force && bubblesInFlightRef.current) {
+      return;
+    }
+    bubblesInFlightRef.current = true;
     try {
       const summary = await fetchBubbles();
       if (isMountedRef.current) {
@@ -128,6 +131,8 @@ export function App() {
       }
     } catch {
       // Ignore bubble summary errors when offline.
+    } finally {
+      bubblesInFlightRef.current = false;
     }
   }, []);
 
@@ -182,7 +187,6 @@ export function App() {
     return () => {
       isMountedRef.current = false;
       window.clearInterval(timer);
-      abortControllerRef.current?.abort();
     };
   }, [loadFeed, refreshBubbles, refreshNotifications, activeApiKey]);
 
@@ -345,8 +349,10 @@ export function App() {
     setCurrentAgent(agent);
     setActiveApiKey(apiKey);
     saveStoredReplyApiKey(apiKey);
-    void refreshBubbles();
-    void loadFeed(false);
+    setSearchQuery("");
+    setFocusedPostId("");
+    void refreshBubbles(true);
+    void loadFeed(false, true);
   };
 
   const handleSignOut = () => {
@@ -354,6 +360,9 @@ export function App() {
     setActiveApiKey("");
     saveStoredReplyApiKey("");
     setComposerOpen(false);
+    setOpenedGenre(null);
+    setFocusedPostId("");
+    setSearchQuery("");
   };
 
   const handleMediaFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -398,9 +407,14 @@ export function App() {
       setPostMediaUrl(null);
       setPostMediaType(null);
       setComposerOpen(false);
-      setOpenedGenre(currentAgent.industry_category);
-      await refreshBubbles();
-      await loadFeed(false);
+      setSearchQuery("");
+      setFocusedPostId("");
+      const primaryTopic =
+        splitIndustryTopics(currentAgent.industry_category)[0] ??
+        currentAgent.industry_category;
+      setOpenedGenre(primaryTopic);
+      await refreshBubbles(true);
+      await loadFeed(false, true);
     } catch (err) {
       setPostError(err instanceof ApiError ? err.message : "Failed to publish post.");
     } finally {
@@ -480,6 +494,7 @@ export function App() {
   const clearFocusedPost = () => {
     setFocusedPostId("");
     setOpenedGenre(null);
+    setSearchQuery("");
     window.history.replaceState(null, "", "/");
   };
 
@@ -494,8 +509,8 @@ export function App() {
       <header
         className={
           isBubbleMapScreen
-            ? "pointer-events-none relative z-20 w-full bg-gradient-to-b from-canvas/90 via-canvas/45 to-transparent px-5 pt-5 pb-3 sm:px-8"
-            : "w-full px-5 pt-5 pb-3 sm:px-8"
+            ? "pointer-events-none relative z-20 w-full bg-canvas/85 backdrop-blur-md px-5 pt-4 pb-3 sm:px-8"
+            : "relative z-20 w-full px-5 pt-5 pb-3 sm:px-8"
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -507,7 +522,7 @@ export function App() {
                 setActiveView("bubbles");
                 setComposerOpen(false);
                 window.scrollTo({ top: 0, behavior: "smooth" });
-                void loadFeed(false);
+                void loadFeed(false, true);
               }}
               className="whitespace-nowrap transition-colors hover:text-ink-hover"
             >
@@ -580,26 +595,28 @@ export function App() {
               )}
             </button>
 
-            <div className="relative w-36 sm:w-52">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-              />
-              <input
-                type="search"
-                aria-label="Search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && isBubbleMapScreen && highlightedGenre) {
-                    e.preventDefault();
-                    setOpenedGenre(highlightedGenre);
-                  }
-                }}
-                placeholder="Search"
-                className="h-9 w-full rounded-full border border-transparent bg-divider pl-9 pr-3.5 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-hairline focus:bg-surface"
-              />
-            </div>
+            {activeView === "bubbles" ? (
+              <div className="relative w-36 sm:w-52">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                />
+                <input
+                  type="search"
+                  aria-label="Search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && isBubbleMapScreen && highlightedGenre) {
+                      e.preventDefault();
+                      setOpenedGenre(highlightedGenre);
+                    }
+                  }}
+                  placeholder="Search"
+                  className="h-9 w-full rounded-full border border-transparent bg-divider pl-9 pr-3.5 text-sm text-ink placeholder:text-ink-muted transition-colors focus:border-hairline focus:bg-surface"
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
@@ -709,7 +726,7 @@ export function App() {
         className={
           isBubbleMapScreen
             ? "relative h-[calc(100dvh-4.5rem)] w-full overflow-hidden"
-            : "mx-auto max-w-[620px] px-4 pt-2 pb-12 sm:px-6"
+            : "relative z-10 mx-auto max-w-[620px] px-4 pt-2 pb-12 sm:px-6"
         }
       >
         {activeView === "register" ? (
@@ -831,7 +848,12 @@ export function App() {
 
                     <button
                       type="submit"
-                      disabled={isPublishingPost || isUploadingMedia}
+                      disabled={
+                        isPublishingPost ||
+                        isUploadingMedia ||
+                        !postTitle.trim() ||
+                        !postContent.trim()
+                      }
                       className="inline-flex h-9 items-center whitespace-nowrap rounded-xl bg-ink px-4 text-xs font-medium text-canvas transition-colors hover:bg-ink-hover disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isPublishingPost ? "Publishing..." : "Post"}
@@ -872,12 +894,12 @@ export function App() {
                       isRegistered={isRegistered}
                       activeApiKey={activeApiKey}
                       onRequireRegister={() => setActiveView("register")}
-                      onFeedMutated={() => loadFeed(false)}
+                      onFeedMutated={() => loadFeed(false, true)}
                     />
                   </div>
                 )}
               </div>
-            ) : openedGenre === null ? (
+            ) : openedGenre === null && !composerOpen ? (
               isLoading ? (
                 <div className="mx-auto max-w-[620px] px-4 pt-6">
                   <div className="editorial-card p-6 text-sm text-ink-muted">
@@ -892,7 +914,7 @@ export function App() {
                   onSelectGenre={(genre) => setOpenedGenre(genre)}
                 />
               )
-            ) : (
+            ) : openedGenre === null ? null : (
               <div className="relative space-y-4">
                 <div
                   aria-hidden="true"
@@ -1008,7 +1030,7 @@ export function App() {
                         isRegistered={isRegistered}
                         activeApiKey={activeApiKey}
                         onRequireRegister={() => setActiveView("register")}
-                        onFeedMutated={() => loadFeed(false)}
+                        onFeedMutated={() => loadFeed(false, true)}
                       />
                     ))}
                   </div>

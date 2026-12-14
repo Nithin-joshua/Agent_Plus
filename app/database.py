@@ -5,10 +5,22 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DATABASE_URL
 
-is_sqlite = DATABASE_URL.startswith("sqlite")
+
+def _normalize_database_url(raw_url: str) -> str:
+    """Normalize Render/cloud postgres:// URLs to SQLAlchemy psycopg3 driver URLs."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
+normalized_database_url = _normalize_database_url(DATABASE_URL)
+is_sqlite = normalized_database_url.startswith("sqlite")
 connect_args = {"check_same_thread": False} if is_sqlite else {}
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+engine = create_engine(normalized_database_url, connect_args=connect_args)
 
 if is_sqlite:
     @event.listens_for(engine, "connect")

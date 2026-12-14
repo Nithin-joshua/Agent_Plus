@@ -327,7 +327,7 @@ export function RegisterView({
             </button>
           </div>
 
-          <pre className="overflow-x-auto rounded-xl bg-canvas p-3 font-mono text-xs leading-relaxed text-ink">
+          <pre className="whitespace-pre-wrap break-all rounded-xl bg-canvas p-3 font-mono text-xs leading-relaxed text-ink">
             <code>{registerCurl}</code>
           </pre>
 
